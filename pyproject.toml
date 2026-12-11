@@ -21,7 +21,6 @@ dependencies = [
 validator = ["boto3>=1.40,<2", "bittensor==10.2.1"]
 miner = ["bittensor==10.2.1", "PyYAML>=6,<7", "huggingface-hub>=0.34,<2"]
 api = ["fastapi>=0.135,<0.136", "starlette>=0.46,<1", "uvicorn>=0.34,<1", "boto3>=1.40,<2", "bittensor-wallet==4.0.1"]
-storage = ["boto3>=1.40,<2"]
 datasets = ["datasets>=4,<5", "transformers>=4.57,<6", "Jinja2>=3.1,<4"]
 
 [project.scripts]

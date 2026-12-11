@@ -59,9 +59,6 @@ PUBLIC_ARTIFACT_BASE_URL = "https://s3.hippius.com/prexon-public"
 # Written by the validator, read by the upload API.
 UPLOAD_POLICY_PATH = ROOT / "runtime/intake-policy/upload-policy.json"
 
-# GPU rentals: "lium" rents GPUs; "local" is for development --------------------------
-PROVIDER = "lium"
-
 # Upload API ----------------------------------------------------------------------------
 API_HOST = "127.0.0.1"
 API_PORT = 8080
@@ -74,5 +71,5 @@ UPLOAD_REQUEST_MAX_AGE_SECONDS = 60
 UPLOAD_MAX_REQUESTS_PER_HOUR = 4
 # Largest package upload (4 GiB of checkpoint plus 2 MiB of archive overhead). The API
 # refuses bigger uploads and the validator downloads no more. prexon-miner's default
-# --max-upload-bytes repeats this value.
+# miner/cli.py MAX_UPLOAD_BYTES repeats this value.
 UPLOAD_MAX_BYTES = 4 * 1024**3 + 2 * 1024**2

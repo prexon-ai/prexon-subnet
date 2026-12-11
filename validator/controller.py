@@ -18,10 +18,11 @@ from shared.contracts import EvaluationResult, Qualification
 from shared.datasets import RoundContext, RoundPlan
 from shared.targets import TargetConfig
 from shared.uploads import UploadPolicy, UploadTarget
-from validator.chain import Chain, ChainSnapshot
+from validator.chain import ChainSnapshot
 from validator.competition import emission_weights, score_evidence
 from validator.config import (
     BURN_UID,
+    EARLY_QUEUE_DEPTH,
     MAX_EVALUATION_ATTEMPTS,
     NETUID,
     NETWORK,
@@ -30,14 +31,15 @@ from validator.config import (
     PUBLISH_SECONDS,
     S3_ACCESS_KEY_ID,
     S3_SECRET_ACCESS_KEY,
+    SCHEDULE_SECONDS,
     SESSION_MAX_COST,
+    SESSION_RETRY_SECONDS,
+    SESSION_SECONDS,
     UPLOAD_POLICY_PATH,
 )
 from validator.dashboard import publish_snapshot
 from validator.history import publish_history
-from validator.providers import Provider
 from validator.publication import publish_winners
-from validator.scheduler import claim_due_sessions
 from validator.state import State
 from validator.submissions import admit_commitment
 
@@ -45,6 +47,8 @@ log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from validator.admission import AdmissionService
+    from validator.chain import BittensorChain
+    from validator.providers.lium import LiumProvider
     from validator.publication import PublicationService
 
 
@@ -54,8 +58,8 @@ class Controller:
         targets: tuple[TargetConfig, ...],
         state: State,
         store: ArtifactStore,
-        chain: Chain,
-        provider: Provider | None,
+        chain: BittensorChain,
+        provider: LiumProvider | None,
         *,
         admission: AdmissionService | None = None,
         publications: PublicationService | None = None,
@@ -68,7 +72,7 @@ class Controller:
             access_key=S3_ACCESS_KEY_ID,
             secret_key=S3_SECRET_ACCESS_KEY,
         )
-        self.snapshot = ChainSnapshot(block=0, commitments=(), owners={})
+        self.snapshot = ChainSnapshot(block=0, commitments=())
         if targets:
             context = json.dumps({"network": NETWORK, "netuid": NETUID}, sort_keys=True)
             previous = state.metadata("chain_context")
@@ -150,9 +154,20 @@ class Controller:
                 )
         if self.provider is not None:
             # Scheduler uses the original per-target allocations and immutable queued profiles.
-            for session in claim_due_sessions(
-                self.state, self.targets, now, {t.identity for t in qualified}
-            ):
+            ready = {t.identity for t in qualified}
+            claimed = [
+                self.state.claim_session(
+                    target,
+                    now,
+                    SCHEDULE_SECONDS,
+                    EARLY_QUEUE_DEPTH,
+                    SESSION_SECONDS,
+                    retry_seconds=SESSION_RETRY_SECONDS,
+                )
+                for target in self.state.pending_profiles(self.targets)
+                if target.identity in ready
+            ]
+            for session in filter(None, claimed):
                 try:
                     self._advance(session, now)
                 except Exception as exc:
@@ -242,8 +257,7 @@ class Controller:
         if session["pod_id"]:
             self.provider.delete(session["pod_id"])
         elif session["request"]:
-            recover = getattr(self.provider, "recover", None)
-            pod_id = recover(session["id"]) if recover else None
+            pod_id = self.provider.recover(session["id"])
             if pod_id:
                 self.state.set_pod(session["id"], pod_id)
                 self.provider.delete(pod_id)

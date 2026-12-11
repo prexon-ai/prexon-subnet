@@ -13,9 +13,9 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from evaluation.datasets.sampling import validate_selection
-from evaluation.measurement import hardware_matches, measure_configurations
+from evaluation.measurement import measure_configurations
 from evaluation.metrics import throughput_summary
-from evaluation.scoring import score_benchmark
+from evaluation.scoring import hardware_matches, score_benchmark
 from evaluation.sglang import Arm
 from shared.checkpoints import validate_checkpoint
 from shared.contracts import BenchmarkEvidence, Decision, FileDigest

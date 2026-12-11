@@ -235,32 +235,13 @@ def test_explicit_loopback_api_supports_local_development(submission, host):
     assert submission.calls == []
 
 
-def test_explicit_checkpoint_bound_rejects_oversized_valid_checkpoint(submission):
-    head = make_checkpoint(submission.package.parent / "larger-head")
-    # Valid config data can be larger than the smallest permitted extraction bound.
-    config = head / "config.json"
-    config.write_text(config.read_text().rstrip() + " " * 2048)
-    package_checkpoint(
-        head,
-        submission.package,
-        target_id=submission.options["targets"][0].model_id,
-        target_revision=submission.options["targets"][0].revision,
-        competition_id=submission.options["targets"][0].competition_id,
-        provenance=provenance(),
-    )
-    options = {**submission.options, "targets": ()}
-    with pytest.raises(ValueError, match="size limit"):
-        submit(submission.package, **options, max_checkpoint_bytes=1024, client=submission.client)
-    assert submission.calls == []
-
-
-def test_configured_profile_match_still_required_with_explicit_checkpoint_bound(submission):
+def test_configured_profile_match_is_required(submission):
     configured = submission.options["targets"][0].model_copy(
         update={"revision": "another-revision"}
     )
     options = {**submission.options, "targets": (configured,)}
     with pytest.raises(ValueError, match="configured target"):
-        submit(submission.package, **options, max_checkpoint_bytes=1024, client=submission.client)
+        submit(submission.package, **options, client=submission.client)
     assert submission.calls == []
 
 

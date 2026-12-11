@@ -203,7 +203,7 @@ def test_only_config_files_read_env():
 
 
 def test_miner_default_upload_limit_matches_the_api_limit():
-    from miner.cli import DEFAULTS
+    from miner.cli import MAX_UPLOAD_BYTES
     from validator.config import UPLOAD_MAX_BYTES
 
-    assert DEFAULTS["max_upload_bytes"] == UPLOAD_MAX_BYTES == 4 * 1024**3 + 2 * 1024**2
+    assert MAX_UPLOAD_BYTES == UPLOAD_MAX_BYTES == 4 * 1024**3 + 2 * 1024**2

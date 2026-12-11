@@ -80,7 +80,7 @@ def test_repackaged_identical_weights_do_not_create_a_second_claim(tmp_path):
     )
     fingerprint = next(iter(state.fingerprint_bank().values()))
     state.admit(c, changed, t, 1001, fingerprint=fingerprint)
-    assert state.ready_count(t.identity) == 1
+    assert state.target_ready_count(t) == 1
     assert state.submissions()[-1]["status"] == "rejected"
 
 

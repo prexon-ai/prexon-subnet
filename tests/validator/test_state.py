@@ -69,7 +69,7 @@ def test_schedule_boundary_and_recovery_after_restart(tmp_path):
     assert recovered.active_sessions()[0]["pod_id"] == "pod-123"
     assert recovered.claim_session(t, 22000, 21600, 10, 3600) is None
     recovered.finish_session(session["id"], 22001)
-    assert recovered.ready_count(t.identity) == 1
+    assert recovered.target_ready_count(t) == 1
 
 
 def test_atomic_claim_under_competing_controllers(tmp_path):
@@ -129,10 +129,10 @@ def test_stale_incumbent_and_duplicate_content_rejected(tmp_path):
     s = State(tmp_path / "state.sqlite")
     t = target()
     c = admit(s, t, 1)
-    assert s.ready_count(t.identity) == 1
+    assert s.target_ready_count(t) == 1
     # Rediscovery cannot requeue a commitment.
     admit(s, t, 1)
-    assert s.ready_count(t.identity) == 1
+    assert s.target_ready_count(t) == 1
     session = s.claim_session(t, 21600, 21600, 10, 3600)
     j = s.create_job(session["id"], candidate_url="file:///candidate", now=21601)
     bad = j.model_copy(update={"incumbent_artifact": "f" * 64})
@@ -174,7 +174,7 @@ def test_retrying_missing_artifacts_cannot_starve_later_chain_discoveries(tmp_pa
         )
         for i in range(101)
     )
-    state.discover(commitments, 200)
+    state.discover(commitments, 200, 0)
     first = state.pending_admissions()
     assert len(first) == 100
     # None of the first 100 resolves (e.g. storage outage or unknown profile).

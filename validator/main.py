@@ -24,7 +24,6 @@ from validator.config import (
     NETUID,
     NETWORK,
     POLL_SECONDS,
-    PROVIDER,
     PUBLIC_ARTIFACT_BASE_URL,
     PUBLIC_ARTIFACT_ROOT,
     S3_ACCESS_KEY_ID,
@@ -34,7 +33,6 @@ from validator.config import (
     UPLOAD_STAGING_ROOT,
 )
 from validator.controller import Controller
-from validator.providers import Provider
 from validator.publication import PublicationService
 from validator.state import State
 
@@ -157,18 +155,13 @@ def main() -> None:
                 access_key=S3_ACCESS_KEY_ID,
                 secret_key=S3_SECRET_ACCESS_KEY,
             )
-            provider: Provider | None = None
+            provider = None
             if targets or state.active_sessions():
-                if PROVIDER == "lium":
-                    from validator.providers.lium import LiumProvider
+                from validator.providers.lium import LiumProvider
 
-                    if not store.bucket:
-                        raise ValueError("Lium workers require S3-compatible artifact storage")
-                    provider = LiumProvider(LIUM_API_KEY, SESSION_MAX_COST)
-                else:
-                    from validator.providers.local import LocalProvider
-
-                    provider = LocalProvider()
+                if not store.bucket:
+                    raise ValueError("Lium workers require S3-compatible artifact storage")
+                provider = LiumProvider(LIUM_API_KEY, SESSION_MAX_COST)
             admission = None if args.once else AdmissionService()
             publications = None if args.once else PublicationService()
             controller = Controller(

@@ -26,9 +26,7 @@ class TestChain:
         self.published = []
 
     def scan(self, start_block=None, known=()):
-        return ChainSnapshot(
-            block=100, owners={1: "miner", 0: "burn"}, commitments=self.commitments
-        )
+        return ChainSnapshot(block=100, commitments=self.commitments)
 
     def publish(self, weights):
         self.published.append(weights)
@@ -53,6 +51,9 @@ class RentalBoundary:
 
     def status(self, pod_id):
         return {"status": "RUNNING", "spend_to_date": 0}
+
+    def recover(self, session_id):
+        return None
 
     def launch(self, pod_id, job, job_url, result_url):
         self.jobs.append(job)
@@ -168,10 +169,10 @@ def test_expired_session_deletes_pod_and_keeps_unfinished_queue(tmp_path):
     assert len(provider.deleted) == 1
     # A session that reached no verdict is not followed by another rental at once.
     assert len(provider.rents) == 1
-    assert state.ready_count(t.identity) == 1
+    assert state.target_ready_count(t) == 1
     controller.tick(expired + SESSION_RETRY_SECONDS)
     # Its original six-hour deadline remains due after an infrastructure retry.
-    assert state.ready_count(t.identity) == 0
+    assert state.target_ready_count(t) == 0
     assert len(provider.rents) == 2
     assert state.incumbent(t) is None
     assert len(state.active_sessions()) == 1
@@ -199,7 +200,7 @@ def test_incompatible_checkpoint_is_terminally_rejected_before_gpu_rental(tmp_pa
     chain.commitments = (c,)
     controller.tick(21600)
     assert provider.rents == []
-    assert state.ready_count(target.identity) == 0
+    assert state.target_ready_count(target) == 0
     assert state.pending_admissions() == []
 
 
@@ -262,7 +263,7 @@ def test_scanning_and_weights_continue_after_a_reveal_outlives_node_history(tmp_
         provider,
     )
     live.tick(1000)
-    assert state.ready_count(t.identity) == 1
+    assert state.target_ready_count(t) == 1
     for head, now in ((140, 2000), (180, 3000)):  # Block 99 leaves the node's 50-block history.
         node.head = head
         live.tick(now)

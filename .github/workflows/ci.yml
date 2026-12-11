@@ -19,4 +19,3 @@ jobs:
       - run: uv run prexon-miner competitions
       - run: uv run prexon-evaluate --help
       - run: uv run prexon-evaluate prepare-datasets --help
-      - run: uv run python -m evaluation --help

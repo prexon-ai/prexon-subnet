@@ -78,13 +78,12 @@ are public models. Pods download in Hugging Face's high-performance mode
 default round limits (`SESSION_SECONDS`, `SESSION_MAX_COST`), which
 `--session-seconds` and `--session-max-cost` override.
 
-A target-specific `lium_template_id` overrides the global template. The host can
-be CPU-only. A [qualified worker image](docker.md) must supply SGLang/Torch and
+The host can be CPU-only. A [qualified worker image](docker.md) must supply SGLang/Torch and
 working SSH. Frozen heads and the selected plan travel over SSH; host credentials
 and the full dataset corpus stay on the host. The target is downloaded or staged
 inside the GPU pod; a competition's volume keeps a copy between rentals.
 
-Set `backend: "pod"` to evaluate in an existing GPU environment. If the runtime is
+Use `--backend pod` to evaluate in an existing GPU environment. If the runtime is
 installed system-wide, create the project venv with
 `uv venv --system-site-packages .venv` before syncing. Prexon does not install the
 CUDA runtime. Both backends validate and freeze data-only heads before use.

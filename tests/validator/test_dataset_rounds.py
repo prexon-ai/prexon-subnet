@@ -22,7 +22,6 @@ class Chain:
             block=self.height,
             finalized_block=self.finalized_block,
             commitments=(),
-            owners={1: "miner1", 2: "miner2"},
         )
 
     def block_hash(self, block):
@@ -76,7 +75,7 @@ def test_round_waits_for_future_entropy_freezes_members_and_survives_restart(tmp
     state.complete_job(next_job, evidence(next_job), Decision(outcome="lost", reason="test"), 21604)
     assert state.next_submission(session["id"]) is None
     assert state.known(late.identity)
-    assert state.ready_count(target.identity) == 1
+    assert state.target_ready_count(target) == 1
     with pytest.raises(ValueError, match="immutable"):
         state.set_sampling(session["id"], job.round_context, "f" * 64)
     assert state.session(session["id"])["sampling"] == original["sampling"]
@@ -215,7 +214,6 @@ def test_qualified_production_worker_consumes_the_controller_plan(
         lambda *args: ChainSnapshot(
             block=101,
             commitments=(),
-            owners={1: "miner"},
         ),
     )
     controller.tick(21601)

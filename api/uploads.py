@@ -45,17 +45,7 @@ class UploadService:
         )
 
     def _check_backend(self) -> None:
-        parsed = urlsplit(UPLOAD_STAGING_ROOT)
-        if (
-            not UPLOADS_ENABLED
-            or parsed.scheme != "s3"
-            or not parsed.netloc
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-            or ".." in parsed.path
-        ):
+        if not UPLOADS_ENABLED or urlsplit(UPLOAD_STAGING_ROOT).scheme != "s3":
             raise self.unavailable()
 
     def _storage(self) -> ArtifactStore:

@@ -8,13 +8,12 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from miner.target import MinerTarget
 from shared.checkpoints import sha256_file, validate_checkpoint
 from shared.targets import TargetConfig
 
 
 def train_and_export(
-    target: TargetConfig | MinerTarget,
+    target: TargetConfig,
     recipe_path: Path,
     run_dir: Path,
     checkpoint: Path,
@@ -25,9 +24,6 @@ def train_and_export(
 ) -> None:
     import yaml
 
-    from miner.training.dflash2 import resolve_recipe
-
-    target = MinerTarget.from_profile(target) if isinstance(target, TargetConfig) else target
     recipe = yaml.safe_load(recipe_path.read_text())
     if not isinstance(recipe, dict):
         raise ValueError("Expected a training recipe mapping")
@@ -44,7 +40,25 @@ def train_and_export(
             return str(snapshot_download(repo_id=model, revision=revision))
 
     snapshot = snapshot_resolver(target.model_id, target.revision)
-    recipe = resolve_recipe(recipe, recipe_path.resolve().parent, snapshot)
+    parent = recipe_path.resolve().parent
+    model = recipe.setdefault("model", {})
+    if recipe.get("training", {}).get("strategy") != "dflash":
+        raise ValueError("DFlash2 training requires training.strategy=dflash")
+    if not model.get("draft_model_config"):
+        raise ValueError("An explicit DFlash2 draft_model_config is required")
+    config_path = parent / model["draft_model_config"]  # An absolute path replaces parent.
+    data = json.loads(config_path.read_text())
+    if data.get("architectures") != ["DFlash2DraftModel"] or "auto_map" in data:
+        raise ValueError("Expected a data-only DFlash2DraftModel config")
+    model.update(
+        target_model_path=snapshot,
+        trust_remote_code=False,
+        draft_model_config=str(config_path.resolve()),
+    )
+    for key in ("train_data_path", "prompts_path", "hidden_states_path", "cache_dir"):
+        value = recipe.get("data", {}).get(key)
+        if value and not Path(value).is_absolute():
+            recipe["data"][key] = str((parent / value).resolve())
     run_dir.mkdir(parents=True, exist_ok=True)
     recipe["output_dir"] = str((run_dir / "training").resolve())
     resolved = run_dir / "recipe.yaml"
@@ -73,7 +87,7 @@ def train_and_export(
         ],
         check=True,
     )
-    validate_checkpoint(output, target.max_checkpoint_bytes)
+    validate_checkpoint(output, target.policy.max_checkpoint_bytes)
     (run_dir / "training-record.json").write_text(
         json.dumps(
             {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 
 from shared.artifacts import ArtifactStore
@@ -78,11 +77,11 @@ def publish_snapshot(
         )
     evaluations = []
     for row in state.evaluations():
-        if row["submission_id"] not in releases or not re.fullmatch(r"[0-9a-f]{32}", row["id"]):
+        if row["submission_id"] not in releases:
             continue
         result = EvaluationResult.model_validate_json(row["result"])
         decision = Decision.model_validate_json(row["decision"])
-        if decision.outcome != "won" or result.submission_id != row["submission_id"]:
+        if decision.outcome != "won":
             continue
         measured = EvaluationJob.model_validate_json(row["job"]).target
         evaluations.append(

@@ -260,7 +260,3 @@ def main() -> None:
         help=f"Clean up unfinished rentals recorded in {EVALUATIONS_DIR}",
     )
     run(parser.parse_args(), parser)
-
-
-if __name__ == "__main__":
-    main()

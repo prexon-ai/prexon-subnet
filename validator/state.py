@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -135,14 +134,13 @@ class State:
         )
 
     def discover(
-        self, commitments: tuple[Commitment, ...], finalized_block: int, now: float | None = None
+        self, commitments: tuple[Commitment, ...], finalized_block: int, now: float
     ) -> None:
-        observed = time.time() if now is None else now
         with self.transaction() as conn:
             for commitment in commitments:
                 conn.execute(
                     "INSERT OR IGNORE INTO discoveries(id,commitment,seen_at) VALUES(?,?,?)",
-                    (commitment.identity, commitment.model_dump_json(), observed),
+                    (commitment.identity, commitment.model_dump_json(), now),
                 )
             self.set_metadata("finalized_block", str(finalized_block))
 
@@ -150,8 +148,6 @@ class State:
         return {row[0] for row in self.connection.execute("SELECT id FROM discoveries")}
 
     def pending_admissions(self, limit: int = 100) -> list[Commitment]:
-        if not 1 <= limit <= 100:
-            raise ValueError("Admission batch must contain between 1 and 100 commitments")
         with self.transaction() as conn:
             rows = conn.execute(
                 "SELECT id,commitment FROM discoveries WHERE status='pending' "
@@ -335,14 +331,6 @@ class State:
                         commitment.identity,
                     ),
                 )
-
-    def ready_count(self, profile_id: str) -> int:
-        return int(
-            self.connection.execute(
-                "SELECT count(*) FROM submissions WHERE profile_id=? AND status='ready'",
-                (profile_id,),
-            ).fetchone()[0]
-        )
 
     def _oldest_ready(self, target: TargetConfig) -> sqlite3.Row | None:
         return self.connection.execute(
@@ -751,12 +739,6 @@ class State:
         return {
             row["submission_id"]: WinnerRelease.model_validate_json(row["release"])
             for row in self.connection.execute("SELECT * FROM publications")
-        }
-
-    def registered_profiles(self) -> dict[str, TargetConfig]:
-        return {
-            r["id"]: TargetConfig.model_validate_json(r["config"])
-            for r in self.connection.execute("SELECT id,config FROM profiles")
         }
 
     def needs_similarity(self, submission_id: str) -> bool:

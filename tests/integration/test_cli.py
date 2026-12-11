@@ -26,7 +26,6 @@ def run_validator(set_config, monkeypatch, tmp_path, *args, **constants):
     # and never reach the owner's buckets.
     pinned = {
         "BURN_UID": 0,
-        "PROVIDER": "local",
         "UPLOAD_STAGING_ROOT": "",
         "PUBLIC_ARTIFACT_BASE_URL": "",
     }
@@ -122,7 +121,7 @@ def test_initialized_empty_controller_keeps_bittensor_for_clearing_weights(
 
     class Boundary:
         def scan(self, start_block=None, known=()):
-            return ChainSnapshot(block=100, commitments=(), owners={0: "burn"})
+            return ChainSnapshot(block=100, commitments=())
 
         def current_owners(self):
             return {0: "burn"}

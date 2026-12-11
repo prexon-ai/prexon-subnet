@@ -42,7 +42,6 @@ def test_chain_reads_finalized_snapshot_and_excludes_future(set_config):
     chain = BittensorChain(client=boundary)
     snapshot = chain.scan()
     assert snapshot.block == 100
-    assert snapshot.owners == {1: "miner"}
     assert [c.artifact for c in snapshot.commitments] == ["c" * 64]
     assert snapshot.commitments[0].submitted_at == 1_800_000_000 + 99 * 12
     assert boundary.queries == [100, 100]

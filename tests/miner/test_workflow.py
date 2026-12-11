@@ -11,11 +11,8 @@ from shared.checkpoints import sha256_file
 from tests.factories import make_checkpoint, provenance, target, write_competitions
 
 
-@pytest.mark.parametrize("direct", [False, True])
-def test_training_pins_snapshot_and_exports_hf_checkpoint(tmp_path, monkeypatch, direct):
+def test_training_pins_snapshot_and_exports_hf_checkpoint(tmp_path, monkeypatch):
     import yaml
-
-    from miner.target import MinerTarget
 
     recipe = tmp_path / "recipe.yaml"
     draft = tmp_path / "draft.json"
@@ -47,7 +44,7 @@ def test_training_pins_snapshot_and_exports_hf_checkpoint(tmp_path, monkeypatch,
 
     monkeypatch.setattr("miner.train.subprocess.run", run)
     monkeypatch.setattr("miner.train.importlib.metadata.version", lambda _: "0.2.0")
-    configured = MinerTarget(model_id="org/model", revision="a" * 40) if direct else target()
+    configured = target()
     train_and_export(
         configured,
         recipe,
@@ -61,7 +58,7 @@ def test_training_pins_snapshot_and_exports_hf_checkpoint(tmp_path, monkeypatch,
     assert (exported / "model.safetensors").exists()
     record = json.loads((tmp_path / "run/training-record.json").read_text())
     assert record["target_id"] == configured.model_id
-    assert record["competition_id"] == (None if direct else configured.competition_id)
+    assert record["competition_id"] == configured.competition_id
 
 
 def test_training_rejects_method_or_remote_code_before_launch(tmp_path):

@@ -18,7 +18,6 @@ storage credentials or the validator's private benchmark profile.
 | `--netuid` | The Prexon subnet ID; required to submit |
 | `--wallet-name`, `--wallet-hotkey` | Both default to `default` |
 | `--wallet-path` | Default `~/.bittensor/wallets` |
-| `--max-upload-bytes` | Compressed upload limit; default 4 GiB + 2 MiB |
 
 Common connection/wallet options work before or after the subcommand. Miner
 commands take every setting as a flag and read no `.env` (`prexon-evaluate` uses the

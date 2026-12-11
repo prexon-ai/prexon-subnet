@@ -70,23 +70,12 @@ def submit(
     targets: tuple[TargetConfig, ...],
     max_upload_bytes: int,
     publish: bool = True,
-    max_checkpoint_bytes: int | None = None,
     client: httpx.Client | None = None,
 ) -> str:
     endpoint = _upload_endpoint(api_url)
-    if max_checkpoint_bytes is not None and (
-        isinstance(max_checkpoint_bytes, bool)
-        or not isinstance(max_checkpoint_bytes, int)
-        or max_checkpoint_bytes < 1024
-    ):
-        raise ValueError("Maximum checkpoint bytes must be an integer of at least 1024")
-    checkpoint_limit = (
-        max_checkpoint_bytes
-        if max_checkpoint_bytes is not None
-        else max(
-            (target.policy.max_checkpoint_bytes for target in targets),
-            default=Policy().max_checkpoint_bytes,
-        )
+    checkpoint_limit = max(
+        (target.policy.max_checkpoint_bytes for target in targets),
+        default=Policy().max_checkpoint_bytes,
     )
     with tempfile.TemporaryDirectory() as directory:
         frozen = Path(directory) / "submission.tar.gz"

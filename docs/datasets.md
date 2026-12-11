@@ -147,10 +147,6 @@ The worker and scoring gate compare selected prompt IDs with that summary, not
 just a reported plan digest. Full corpora remain on CPU/shared storage;
 only selected token IDs travel to GPU pods.
 
-The file-chain development adapter requires an explicit `block_hashes` mapping
-for sampling blocks, e.g. `"111": "0x<64 hex characters>"`, alongside a snapshot
-whose `block` has reached that height. It never invents network entropy.
-
 Standalone pod/Lium evaluation uses `prexon-evaluate --seed` instead of
 chain entropy and remains non-authoritative. Lium freezes the plan before renting
 and transfers it with the heads. The remote host needs neither the full dataset

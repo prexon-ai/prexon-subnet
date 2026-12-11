@@ -32,13 +32,10 @@ def require_success(result: Any) -> None:
         raise RuntimeError("Chain transaction was not confirmed successful")
 
 
-def commit_artifact(
-    digest: str, *, network: str, netuid: int, signer: Any, client: Any = None
-) -> None:
+def commit_artifact(digest: str, *, network: str, netuid: int, signer: Any) -> None:
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("Expected a SHA-256 artifact digest")
-    chain = client if client is not None else connect(network)
-    result = chain.set_reveal_commitment(
+    result = connect(network).set_reveal_commitment(
         wallet=signer,
         netuid=netuid,
         data=f"px1:{digest}",

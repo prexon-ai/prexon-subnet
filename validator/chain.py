@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Container
-from typing import Any, Protocol
+from typing import Any
 
 from shared.chain import connect, require_success, wallet
 from shared.contracts import Commitment
@@ -26,16 +26,6 @@ class ChainSnapshot(FrozenModel):
     block: int
     finalized_block: int | None = None
     commitments: tuple[Commitment, ...]
-    owners: dict[int, str]
-    block_hashes: dict[int, str] = {}
-
-
-class Chain(Protocol):
-    def scan(self, start_block: int | None = None, known: Container[str] = ()) -> ChainSnapshot: ...
-    def publish(self, weights: dict[int, float]) -> None: ...
-    def current_owners(self) -> dict[int, str]: ...
-    def block_hash(self, block: int) -> str: ...
-    def finalized_height(self) -> int: ...
 
 
 class BittensorChain:
@@ -107,7 +97,6 @@ class BittensorChain:
         return ChainSnapshot(
             block=end,
             finalized_block=finalized,
-            owners=owners,
             commitments=tuple(
                 sorted(found.values(), key=lambda c: (c.block, c.hotkey, c.artifact))
             ),

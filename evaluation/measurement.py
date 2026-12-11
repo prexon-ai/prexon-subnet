@@ -16,6 +16,7 @@ from typing import Literal
 
 from evaluation.cache import stage_target_async
 from evaluation.datasets.sampling import materialize, select_round
+from evaluation.scoring import hardware_matches
 from evaluation.sglang import Arm, SGLangClient, launch_server
 from shared.contracts import BenchmarkEvidence, ExecutionTimings, HardwareEvidence, Measurement
 from shared.datasets import DatasetEvidence, RoundPlan
@@ -45,21 +46,6 @@ def hardware_evidence(tensor_parallel_size: int) -> HardwareEvidence:
         cuda_version=str(importlib.import_module("torch").version.cuda),
         topology=topology,
         tensor_parallel_size=tensor_parallel_size,
-    )
-
-
-def hardware_matches(target: TargetConfig, hardware: HardwareEvidence) -> bool:
-    return (
-        hardware.engine_version == target.engine_version
-        and len(hardware.gpu_names) == target.hardware.gpu_count
-        and len(hardware.gpu_memory_gb) == target.hardware.gpu_count
-        and hardware.tensor_parallel_size == target.tensor_parallel_size
-        and all(
-            target.hardware.gpu_type.lower().replace(" ", "") in name.lower().replace(" ", "")
-            for name in hardware.gpu_names
-        )
-        and all(v >= target.hardware.min_vram_gb for v in hardware.gpu_memory_gb)
-        and (not target.hardware.require_nvlink or "NV" in hardware.topology)
     )
 
 

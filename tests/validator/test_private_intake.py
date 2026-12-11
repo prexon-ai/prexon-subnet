@@ -324,7 +324,7 @@ def test_synchronous_admission_persists_private_fingerprint_before_ready(tmp_pat
         state.discover((intake.commitment,), 101, now=100)
         admit_commitment(state, intake.store, intake.commitment, 100, (intake.profile,))
         assert intake.commitment.artifact in state.fingerprint_bank()
-        assert state.ready_count(intake.profile.identity) == 1
+        assert state.target_ready_count(intake.profile) == 1
         assert state.needs_similarity(intake.commitment.identity) is False
         assert state.pending_admissions() == []
     finally:
@@ -362,12 +362,12 @@ def test_background_worker_does_not_block_chain_polling_or_touch_sqlite(tmp_path
             observed.append("chain scan")
             state.discover((), 102, now=101)
         assert observed == ["chain scan"] * 3
-        assert state.ready_count(intake.profile.identity) == 0
+        assert state.target_ready_count(intake.profile) == 0
         release.set()
         # Waiting for worker completion is only a test synchronization boundary.
         service.close()
         service.pump(state, intake.store, (intake.profile,), 102)
-        assert state.ready_count(intake.profile.identity) == 1
+        assert state.target_ready_count(intake.profile) == 1
         assert intake.commitment.artifact in state.fingerprint_bank()
     finally:
         release.set()
@@ -386,7 +386,7 @@ def test_public_reference_identity_is_screened_before_ready(tmp_path):
         state.discover((intake.commitment,), 101, now=100)
         admit_commitment(state, intake.store, intake.commitment, 100, (intake.profile,))
         assert intake.reference_artifact in state.fingerprint_bank()
-        assert state.ready_count(intake.profile.identity) == 0
+        assert state.target_ready_count(intake.profile) == 0
         assert state.pending_admissions() == []
     finally:
         state.close()
@@ -484,7 +484,7 @@ def test_sync_failures_distinguish_invalid_candidates_from_retryable_inputs(
         state.register_target(intake.profile)
         state.discover((intake.commitment,), 101, now=100)
         admit_commitment(state, intake.store, intake.commitment, 100, (intake.profile,))
-        assert state.ready_count(intake.profile.identity) == 0
+        assert state.target_ready_count(intake.profile) == 0
         row = state.connection.execute(
             "SELECT status,reason FROM discoveries WHERE id=?", (intake.commitment.identity,)
         ).fetchone()
@@ -516,7 +516,7 @@ def test_background_missing_object_retry_does_not_starve_next_discovery(tmp_path
         assert service.future.result(timeout=5).commitment == intake.commitment
         service.close()
         service.pump(state, intake.store, (intake.profile,), 102)
-        assert state.ready_count(intake.profile.identity) == 1
+        assert state.target_ready_count(intake.profile) == 1
         assert state.pending_admissions(limit=1) == [missing]
     finally:
         service.close()
@@ -535,6 +535,6 @@ def test_package_for_an_inactive_competition_waits_for_it(tmp_path):
         admit_commitment(state, intake.store, intake.commitment, 100, ())
         assert state.pending_admissions() == [intake.commitment]
         admit_commitment(state, intake.store, intake.commitment, 101, (intake.profile,))
-        assert state.ready_count(intake.profile.identity) == 1
+        assert state.target_ready_count(intake.profile) == 1
     finally:
         state.close()

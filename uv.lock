@@ -1598,9 +1598,6 @@ miner = [
     { name = "huggingface-hub" },
     { name = "pyyaml" },
 ]
-storage = [
-    { name = "boto3" },
-]
 validator = [
     { name = "bittensor" },
     { name = "boto3" },
@@ -1620,7 +1617,6 @@ requires-dist = [
     { name = "bittensor", marker = "extra == 'validator'", specifier = "==10.2.1" },
     { name = "bittensor-wallet", marker = "extra == 'api'", specifier = "==4.0.1" },
     { name = "boto3", marker = "extra == 'api'", specifier = ">=1.40,<2" },
-    { name = "boto3", marker = "extra == 'storage'", specifier = ">=1.40,<2" },
     { name = "boto3", marker = "extra == 'validator'", specifier = ">=1.40,<2" },
     { name = "datasets", marker = "extra == 'datasets'", specifier = ">=4,<5" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.135,<0.136" },
@@ -1636,7 +1632,7 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'datasets'", specifier = ">=4.57,<6" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.34,<1" },
 ]
-provides-extras = ["validator", "miner", "api", "storage", "datasets"]
+provides-extras = ["validator", "miner", "api", "datasets"]
 
 [package.metadata.requires-dev]
 dev = [

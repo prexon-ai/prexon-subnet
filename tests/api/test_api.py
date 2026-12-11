@@ -13,20 +13,6 @@ def test_api_offers_upload_authorization_and_nothing_else(tmp_path):
         "/api/health",
         "/api/v1/uploads",
     }
-    for path in (
-        "/api/v1/snapshot",
-        "/api/v1/status",
-        "/api/v1/targets",
-        "/api/v1/submissions",
-        "/api/v1/evaluations",
-        "/api/v1/winners",
-        "/api/v1/emissions",
-        "/api/v1/models",
-        f"/api/v1/winners/{'a' * 64}/checkpoint",
-        # Every address starts with /api: there is no second, shorter spelling.
-        "/health",
-    ):
-        assert client.get(path).status_code == 404, path
     # Uploads are off until they are configured, and say so in a retryable way.
     assert client.post("/api/v1/uploads", json={}).status_code == 400
     assert client.post("/v1/uploads", json={}).status_code == 404

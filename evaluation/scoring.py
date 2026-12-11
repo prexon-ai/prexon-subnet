@@ -7,8 +7,23 @@ from statistics import mean
 
 from evaluation.datasets.sampling import validate_selection
 from evaluation.metrics import throughput_summary
-from shared.contracts import BenchmarkEvidence, Decision, Measurement
+from shared.contracts import BenchmarkEvidence, Decision, HardwareEvidence, Measurement
 from shared.targets import TargetConfig
+
+
+def hardware_matches(target: TargetConfig, hardware: HardwareEvidence) -> bool:
+    return (
+        hardware.engine_version == target.engine_version
+        and len(hardware.gpu_names) == target.hardware.gpu_count
+        and len(hardware.gpu_memory_gb) == target.hardware.gpu_count
+        and hardware.tensor_parallel_size == target.tensor_parallel_size
+        and all(
+            target.hardware.gpu_type.lower().replace(" ", "") in name.lower().replace(" ", "")
+            for name in hardware.gpu_names
+        )
+        and all(v >= target.hardware.min_vram_gb for v in hardware.gpu_memory_gb)
+        and (not target.hardware.require_nvlink or "NV" in hardware.topology)
+    )
 
 
 def score_benchmark(
@@ -34,22 +49,8 @@ def score_benchmark(
         return inconclusive("invalid_comparison_arms")
     if not result.reference_correctness_passed:
         return inconclusive("reference_correctness_failed")
-    hardware = result.hardware
-    if (
-        hardware is None
-        or hardware.engine_version != target.engine_version
-        or len(hardware.gpu_names) != target.hardware.gpu_count
-        or len(hardware.gpu_memory_gb) != target.hardware.gpu_count
-        or hardware.tensor_parallel_size != target.tensor_parallel_size
-        or any(
-            target.hardware.gpu_type.lower().replace(" ", "") not in n.lower().replace(" ", "")
-            for n in hardware.gpu_names
-        )
-        or any(v < target.hardware.min_vram_gb for v in hardware.gpu_memory_gb)
-    ):
+    if result.hardware is None or not hardware_matches(target, result.hardware):
         return inconclusive("hardware_or_runtime_mismatch")
-    if target.hardware.require_nvlink and "NV" not in hardware.topology:
-        return inconclusive("interconnect_not_verified")
     if (
         len(result.reference_before) != len(target.workloads)
         or len(result.reference_after) != len(target.workloads)

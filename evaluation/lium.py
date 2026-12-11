@@ -77,12 +77,6 @@ def inputs(
     dataset_cache: Path | None = None,
     prepared_round: RoundPlan | None = None,
 ) -> tuple[dict[str, Any], dict[str, Path]]:
-    if not 1 <= port <= 65535:
-        raise ValueError("Evaluation port must be between 1 and 65535")
-    if remote_target_path is not None and not remote_target_path.is_absolute():
-        raise ValueError("--remote-target-path must be absolute inside the pod")
-    if mode not in {"head", "full"}:
-        raise ValueError("Unknown evaluation mode")
     paths = {"candidate": checkpoint}
     if mode == "full" and public_checkpoint is not None:
         paths["public"] = public_checkpoint

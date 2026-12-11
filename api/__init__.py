@@ -1,1 +1,1 @@
-"""Dashboard, winner downloads, and private upload authorization."""
+"""Private upload authorization."""

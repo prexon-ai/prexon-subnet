@@ -27,7 +27,7 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
     owners = {1: hotkey.ss58_address, 0: "burn"}
     chain.commitments = ()
     chain.current_owners = lambda: owners
-    chain.scan = lambda *_: ChainSnapshot(block=100, owners=owners, commitments=chain.commitments)
+    chain.scan = lambda *_: ChainSnapshot(block=100, commitments=chain.commitments)
     staging = ArtifactStore(str(tmp_path / "staging"))
     # The validator reads the uploads bucket (local here); the API presigns into it.
     monkeypatch.setattr("validator.submissions.UPLOAD_STAGING_ROOT", staging.root)
@@ -102,7 +102,7 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
     assert staging.exists(submission_key("finney", 0, hotkey.ss58_address, digest))
     assert not canonical.exists(f"objects/{digest}")
     controller.tick(now + 1)
-    assert state.ready_count(target.identity) == 1
+    assert state.target_ready_count(target) == 1
     assert state.similarity_verdict(chain.commitments[0].identity)["outcome"] == "pass"
     assert canonical.exists(f"objects/{digest}")
     # Nothing about the head is published before it has won.

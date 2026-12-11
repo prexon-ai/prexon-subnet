@@ -4,7 +4,6 @@ import argparse
 import json
 from pathlib import Path
 
-from miner.target import MinerTarget
 from shared.artifacts import package_checkpoint
 from shared.contracts import Provenance
 from shared.targets import find_competition, load_competitions
@@ -17,8 +16,8 @@ DEFAULTS = {
     "wallet_name": "default",
     "wallet_hotkey": "default",
     "wallet_path": "~/.bittensor/wallets",
-    "max_upload_bytes": 4 * 1024**3 + 2 * 1024**2,  # Same as the API's UPLOAD_MAX_BYTES
 }
+MAX_UPLOAD_BYTES = 4 * 1024**3 + 2 * 1024**2  # Same as the API's UPLOAD_MAX_BYTES
 
 
 def _common_options() -> argparse.ArgumentParser:
@@ -31,11 +30,6 @@ def _common_options() -> argparse.ArgumentParser:
     common.add_argument("--wallet-name", help="Default: default")
     common.add_argument("--wallet-hotkey", help="Default: default")
     common.add_argument("--wallet-path", help=f"Default: {DEFAULTS['wallet_path']}")
-    common.add_argument(
-        "--max-upload-bytes",
-        type=int,
-        help="Compressed package byte limit (default: 4 GiB + 2 MiB)",
-    )
     return common
 
 
@@ -106,13 +100,13 @@ def main() -> None:
                 wallet_hotkey=args.wallet_hotkey,
                 wallet_path=args.wallet_path,
                 targets=load_competitions(),
-                max_upload_bytes=args.max_upload_bytes,
+                max_upload_bytes=MAX_UPLOAD_BYTES,
                 publish=not args.upload_only,
             )
         )
         return
     try:
-        target = MinerTarget.from_profile(find_competition(args.competition))
+        target = find_competition(args.competition)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     if args.command == "train":
@@ -127,7 +121,6 @@ def main() -> None:
             specforge_version=args.specforge_version,
         )
     elif args.command == "package":
-        assert target.competition_id is not None
         provenance = Provenance.model_validate_json(args.provenance.read_bytes())
         package_checkpoint(
             args.checkpoint,
@@ -136,9 +129,5 @@ def main() -> None:
             target_revision=target.revision,
             competition_id=target.competition_id,
             provenance=provenance,
-            max_bytes=target.max_checkpoint_bytes,
+            max_bytes=target.policy.max_checkpoint_bytes,
         )
-
-
-if __name__ == "__main__":
-    main()
