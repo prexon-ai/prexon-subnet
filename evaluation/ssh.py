@@ -124,7 +124,7 @@ class SshTransport:
                     except subprocess.TimeoutExpired:
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
-                if source:
+                if not isinstance(incoming, int):
                     incoming.close()
                 if destination:
                     outgoing.close()
