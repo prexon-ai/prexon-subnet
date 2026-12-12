@@ -23,7 +23,7 @@ def wallet(name: str, hotkey: str, path: str) -> Any:
 
 
 def require_success(result: Any) -> None:
-    # SDK 10.2.1 returns ExtrinsicResponse. Never interpret an arbitrary truthy object as success.
+    # SDK 10.x returns ExtrinsicResponse. Never interpret an arbitrary truthy object as success.
     if isinstance(result, tuple):
         success = result[0] is True
     else:
