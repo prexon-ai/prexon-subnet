@@ -361,3 +361,23 @@ def test_tick_publishes_model_history_and_keeps_it_while_the_chain_is_unreachabl
     # published files stay instead of showing every reward as gone.
     assert json.loads(public.read_bytes("dashboard/index.json")) == index
     assert json.loads(public.read_bytes("dashboard/snapshot.json")) == snapshot
+
+
+def test_the_public_ledger_waits_for_the_private_backup(tmp_path, monkeypatch):
+    controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
+
+    def unreachable(*args):
+        raise TimeoutError("private storage unreachable")
+
+    monkeypatch.setattr("validator.controller.backup_state", unreachable)
+    controller.tick(21600)
+    j = provider.jobs[0]
+    result = evidence(j).model_copy(update={"started_at": 21601, "finished_at": 21602})
+    store.write_bytes(f"jobs/{j.job_id}/result.json", result.model_dump_json().encode())
+    controller.tick(21603)
+    assert state.awards() and (tmp_path / "public/dashboard/snapshot.json").exists()
+    assert not (tmp_path / "public/ledger").exists()
+    monkeypatch.undo()
+    controller.tick(21604)
+    assert store.exists("state/validator.sqlite3")
+    assert (tmp_path / f"public/ledger/{j.job_id}.json").exists()

@@ -45,6 +45,9 @@ PUBLISH_SECONDS = 600
 
 # Storage -------------------------------------------------------------------------------
 STATE_PATH = ROOT / "runtime/validator.sqlite3"
+# A copy of the state database goes to the private bucket after every decision or new
+# rental and at least this often; a validator started without its database restores it.
+STATE_BACKUP_SECONDS = 3600
 # Hippius uses THREE DIFFERENT BUCKETS, never public/private prefixes of one. They need
 # the S3 keys in .env.
 # Private bucket: checked packages, qualification, jobs and results.

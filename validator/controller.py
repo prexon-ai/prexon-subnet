@@ -18,6 +18,7 @@ from shared.contracts import EvaluationResult, Qualification
 from shared.datasets import RoundContext, RoundPlan
 from shared.targets import TargetConfig
 from shared.uploads import UploadPolicy, UploadTarget
+from validator.backup import backup_state
 from validator.chain import ChainSnapshot
 from validator.competition import emission_weights, score_evidence
 from validator.config import (
@@ -184,6 +185,12 @@ class Controller:
                 log.error("ownership_refresh_failed error=%s", type(exc).__name__)
         if scan_ok or not self.targets:
             self._publish_upload_policy(now, owners, tuple(upload_targets) if scan_ok else ())
+        try:
+            backup_state(self.state, self.store, now)
+            backed_up = True
+        except Exception as exc:
+            backed_up = False
+            log.error("state_backup_retry error=%s", type(exc).__name__)
         weights = emission_weights(
             self.state.awards(self.targets),
             self.targets,
@@ -224,7 +231,9 @@ class Controller:
             try:
                 publish_snapshot(*public, weights, now, self.snapshot.block)
                 publish_history(*public, now, self.snapshot.block)
-                publish_ledger(self.state, self.public_store, now)
+                # Only decisions already in the private backup may appear in the public ledger.
+                if backed_up:
+                    publish_ledger(self.state, self.public_store, now)
             except Exception as exc:
                 log.error("dashboard_publication_retry error=%s", type(exc).__name__)
 

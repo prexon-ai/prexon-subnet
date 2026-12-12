@@ -198,3 +198,20 @@ def test_light_mode_is_the_default_and_needs_no_state_or_storage(set_config, tmp
     run_validator(set_config, monkeypatch, tmp_path, "--once", NETUID=1)
     assert runs == [("chain", True)]
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_full_validator_without_its_database_restores_the_backup(
+    set_config, tmp_path, monkeypatch
+):
+    from shared.artifacts import ArtifactStore
+    from tests.validator.test_ledger import decided
+    from validator.backup import backup_state
+    from validator.state import State
+
+    old, _, _ = decided(tmp_path / "lost")
+    for session in old.active_sessions():  # no rental to reconcile in this test
+        old.finish_session(session["id"], 21699)
+    backup_state(old, ArtifactStore(str(tmp_path / "artifacts")), 21700)
+    winners = old.awards()
+    run_validator(set_config, monkeypatch, tmp_path, "--full", "--once")
+    assert State(tmp_path / "state.sqlite").awards() == winners

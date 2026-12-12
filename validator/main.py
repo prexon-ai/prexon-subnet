@@ -18,6 +18,7 @@ from shared.checkpoints import sha256_file
 from shared.contracts import Qualification
 from shared.targets import load_competitions
 from validator.admission import AdmissionService
+from validator.backup import restore_state
 from validator.chain import BittensorChain
 from validator.config import (
     ARTIFACT_ROOT,
@@ -146,6 +147,14 @@ def main() -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise SystemExit("Another controller owns this state file") from exc
+        store = ArtifactStore(
+            ARTIFACT_ROOT,
+            access_key=S3_ACCESS_KEY_ID,
+            secret_key=S3_SECRET_ACCESS_KEY,
+        )
+        # A fresh database would forget the winners and rewrite the public ledger without them.
+        if not STATE_PATH.exists() and restore_state(store, STATE_PATH):
+            logging.warning("state_restored from=private_backup path=%s", STATE_PATH)
         state = State(STATE_PATH)
         admission: AdmissionService | None = None
         publications: PublicationService | None = None
@@ -168,11 +177,6 @@ def main() -> None:
                     raise ValueError("Live targets require three separate Hippius S3 stores")
                 if not PUBLIC_ARTIFACT_BASE_URL:
                     raise ValueError("Live targets require a public Hippius release base URL")
-            store = ArtifactStore(
-                ARTIFACT_ROOT,
-                access_key=S3_ACCESS_KEY_ID,
-                secret_key=S3_SECRET_ACCESS_KEY,
-            )
             provider = None
             if targets or state.active_sessions():
                 from validator.providers.lium import LiumProvider

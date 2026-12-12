@@ -204,8 +204,16 @@ order, preserving benchmark settings. Dataset membership and later finalized
 entropy freeze one plan before provisioning. See [datasets](datasets.md) and
 [scoring](scoring.md) for the measurement and promotion protocol.
 
-Back up validator SQLite and private artifacts. Only trusted owned records may
-reuse canonical bytes when their staging upload is unavailable.
+The validator copies its SQLite database to `state/validator.sqlite3` in the
+private bucket after every decision or new rental, and at least every
+`STATE_BACKUP_SECONDS = 3600`. Started without `runtime/validator.sqlite3`, it
+downloads that copy first, so winners, the queue and open rentals survive a lost
+machine; if the private bucket can't be reached, it refuses to start rather than
+begin empty. A decision enters the public `ledger/` only after a copy holding it is
+stored, so a restored validator never publishes a shorter ledger. Anything since the
+last copy (admissions, the chain cursor) is redone from the chain. Keep the private
+bucket's packages too: the restored database refers to them. Only trusted owned
+records may reuse canonical bytes when their staging upload is unavailable.
 
 ## Rentals and publication
 
