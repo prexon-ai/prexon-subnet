@@ -39,7 +39,13 @@ from validator.state import State
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Prexon validator controller")
-    parser.add_argument("--once", action="store_true", help="Run one controller tick")
+    parser.add_argument("--once", action="store_true", help="Run one cycle, then exit")
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Owner mode: rent GPUs, evaluate submissions and publish the results. Without "
+        "it the validator sets weights from those published results (light mode).",
+    )
     parser.add_argument(
         "--qualification-profile",
         metavar="MODEL_ID",
@@ -122,6 +128,18 @@ def main() -> None:
         return
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if not args.full and not args.requeue_stalled:
+        from validator.ledger import fetch_public, run_light
+
+        if NETUID == 0:
+            parser.error("Set PREXON_NETUID in .env")
+        stop = threading.Event()
+        if args.once:
+            stop.set()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda *_: stop.set())
+        run_light(BittensorChain(), targets, fetch_public, stop)
+        return
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     with STATE_PATH.with_suffix(".lock").open("w") as lock:
         try:

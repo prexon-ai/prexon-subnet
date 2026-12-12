@@ -39,6 +39,7 @@ from validator.config import (
 )
 from validator.dashboard import publish_snapshot
 from validator.history import publish_history
+from validator.ledger import publish_ledger
 from validator.publication import publish_winners
 from validator.state import State
 from validator.submissions import admit_commitment
@@ -223,6 +224,7 @@ class Controller:
             try:
                 publish_snapshot(*public, weights, now, self.snapshot.block)
                 publish_history(*public, now, self.snapshot.block)
+                publish_ledger(self.state, self.public_store, now)
             except Exception as exc:
                 log.error("dashboard_publication_retry error=%s", type(exc).__name__)
 

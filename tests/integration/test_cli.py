@@ -39,7 +39,7 @@ def test_idle_controller_runs_without_external_credentials(set_config, tmp_path,
         raise AssertionError("an idle validator never connects to the chain")
 
     monkeypatch.setattr("validator.chain.connect", connect)
-    run_validator(set_config, monkeypatch, tmp_path, "--once")
+    run_validator(set_config, monkeypatch, tmp_path, "--full", "--once")
     snapshot = DashboardSnapshot.model_validate_json(
         (tmp_path / "public/dashboard/snapshot.json").read_bytes()
     )
@@ -131,7 +131,7 @@ def test_initialized_empty_controller_keeps_bittensor_for_clearing_weights(
 
     set_config(NETUID=1, STATE_PATH=state_path)
     monkeypatch.setattr("validator.main.BittensorChain", lambda *_: Boundary())
-    monkeypatch.setattr(sys, "argv", ["prexon-validator", "--once"])
+    monkeypatch.setattr(sys, "argv", ["prexon-validator", "--full", "--once"])
     main()
     assert published == [{0: 1.0}]
 
@@ -172,17 +172,29 @@ def test_check_config_runs_without_env_files_from_any_directory(
 def test_enabled_targets_need_a_netuid_and_hippius_storage(set_config, tmp_path, monkeypatch):
     active_competition()
     with pytest.raises(ValueError, match="Set PREXON_NETUID in .env before enabling models"):
-        run_validator(set_config, monkeypatch, tmp_path, "--once")
+        run_validator(set_config, monkeypatch, tmp_path, "--full", "--once")
     # No local development chain: enabled targets always mean the live subnet.
     with pytest.raises(ValueError, match="Live targets require three separate Hippius S3 stores"):
-        run_validator(set_config, monkeypatch, tmp_path, "--once", NETUID=5)
+        run_validator(set_config, monkeypatch, tmp_path, "--full", "--once", NETUID=5)
 
 
 def test_inactive_competitions_are_not_evaluated(set_config, tmp_path, monkeypatch):
     # With PREXON_NETUID unset an active competition would stop startup; this one is idle.
     write_competitions(target(active=False))
-    run_validator(set_config, monkeypatch, tmp_path, "--once")
+    run_validator(set_config, monkeypatch, tmp_path, "--full", "--once")
     snapshot = DashboardSnapshot.model_validate_json(
         (tmp_path / "public/dashboard/snapshot.json").read_bytes()
     )
     assert snapshot.targets == ()
+
+
+def test_light_mode_is_the_default_and_needs_no_state_or_storage(set_config, tmp_path, monkeypatch):
+    runs = []
+    monkeypatch.setattr("validator.main.BittensorChain", lambda *_: "chain")
+    monkeypatch.setattr(
+        "validator.ledger.run_light",
+        lambda chain, targets, fetch, stop: runs.append((chain, stop.is_set())),
+    )
+    run_validator(set_config, monkeypatch, tmp_path, "--once", NETUID=1)
+    assert runs == [("chain", True)]
+    assert list(tmp_path.iterdir()) == []

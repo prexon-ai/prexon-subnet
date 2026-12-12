@@ -1,6 +1,11 @@
 # Validator operation
 
-The validator is an always-on CPU controller. It discovers chain commitments,
+`prexon-validator` runs in light mode unless started with `--full`. Light mode, for
+every validator except the owner's, needs no GPU or storage keys: it sets weights from
+the results the owner's validator publishes (see [light validators](#light-validators)).
+The rest of this guide covers the owner's validator, started with `--full`.
+
+The owner's validator is an always-on CPU controller. It discovers chain commitments,
 checks candidates, rents temporary GPUs, evaluates improvements, and publishes
 emission weights. It publishes the dashboard's data to public storage. The
 upload API runs alongside it with the same `.env` and `validator/config.py`.
@@ -114,7 +119,7 @@ checkout, whose `.venv` the command uses. `validator/config.py` anchors its path
 and the default `.env` to the checkout:
 
 ```bash
-pm2 start .venv/bin/prexon-validator --name prexon-validator --interpreter none --kill-timeout 120000
+pm2 start .venv/bin/prexon-validator --name prexon-validator --interpreter none --kill-timeout 120000 -- --full
 pm2 save
 pm2 logs prexon-validator
 ```
@@ -123,9 +128,9 @@ pm2 logs prexon-validator
 and release the Lium rentals when pm2 stops or restarts it; pm2's default is 1.6
 seconds. Run `pm2 startup` once so pm2 restarts the validator after a reboot, and
 consider `pm2-logrotate` for log rotation. For a foreground run, use
-`uv run prexon-validator`. Start the upload API with [Docker](docker.md).
+`uv run prexon-validator --full`. Start the upload API with [Docker](docker.md).
 
-`--once` performs one synchronous controller tick. Continuous mode uses bounded
+`--full --once` performs one synchronous controller tick. Continuous mode uses bounded
 background admission/publication workers; the controller alone finalizes SQLite.
 
 Initial chain discovery reads available finalized reveal history. Subsequent
@@ -146,6 +151,31 @@ a calibrated `similarity` policy and full-value comparisons after screening.
 Shared embeddings/output heads are excluded from near metrics. Raw cosine does
 not change speedup scores. Missing operator/storage inputs remain pending;
 malformed packages are rejected before GPU rental.
+
+## Light validators
+
+Every validator but the owner's runs in light mode, the default:
+
+```bash
+uv sync --frozen --extra validator
+cp .env.example .env  # then fill in the network, netuid and wallet
+pm2 start .venv/bin/prexon-validator --name prexon-validator --interpreter none
+```
+
+It needs only a registered hotkey with a validator permit and the Validator
+section of `.env` (network, netuid and wallet): no S3 keys, Lium key or Hugging
+Face token. Every ten minutes it downloads the evaluations the owner's validator
+published under `ledger/` in the public bucket, re-scores each one with the same
+code, replays the winners in order, and sets weights from them with the current
+UID owners. Keep the checkout on the owner's release: the competitions and the
+scoring code must match the ones that made the decisions.
+
+It sets nothing, and logs `light_weights_retry` with the reason, when a record does
+not re-score to its published result, was measured against the wrong incumbent,
+or took its prompt seed from a block hash this chain does not have. It checks how
+each decision follows from the measurements, not the measurements themselves:
+those come from the owner's GPU runs. Anyone can re-measure a published winner
+with [standalone evaluation](evaluation.md).
 
 ## Scheduling and persistence
 
@@ -196,8 +226,10 @@ A publication worker verifies the exact evaluated package before releasing it.
 Failures do not duplicate awards or change their order. Historical winner
 releases remain public after a winner drops out of the reward split. The model
 history lists every queued and evaluated submission with its miner, time,
-result and speedup; pending and losing checkpoints and loss reasons remain
-private. The snapshot and history files are written to public storage under
+result and speedup; pending and losing checkpoints remain private. Every decided
+evaluation, losses included, is published under `ledger/` for
+[light validators](#light-validators), with its private download links removed.
+The snapshot and history files are written to public storage under
 `dashboard/`, where the website reads them: when they change, and at least every
 five minutes for the two that carry the time. A failed upload is retried.
 

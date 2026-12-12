@@ -20,7 +20,8 @@ production use.
    unevaluated submission is **six hours old**. Submissions share a frozen workload.
 4. A candidate wins by beating target-only decoding, the public reference, and
    the incumbent under correctness, reliability, and measurement gates.
-5. Only winners' checkpoints and detailed results are published; every evaluated
+5. Only winners' checkpoints are published. Every decided evaluation's results are
+   public, so other validators re-score them and set weights without GPUs; every evaluated
    submission's result and speedup appear in the public model history. Each target's
    whole allocation goes to its latest winners: one winner takes all of it, two
    split it 70/30, and the three latest split it 50/35/15, newest first.
@@ -37,11 +38,13 @@ Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 uv sync --frozen --extra validator --extra api
 cp .env.example .env  # then fill in the netuid, wallet and Hippius key
 uv run prexon-validator --check-config
-uv run prexon-validator --once
+uv run prexon-validator --full --once
 uv run prexon-api
 ```
 
-No competition is active by default. `--once` then publishes an idle dashboard
+This sets up the owner's validator (`--full`); other validators run the light mode
+that is the default, described in the [validator guide](docs/validator.md#light-validators).
+With no active competition, `--full --once` publishes an idle dashboard
 to the public bucket named in `validator/config.py` without chain access or a GPU; it
 needs the Hippius key in `.env`. To try it without Hippius, set `ARTIFACT_ROOT` and
 `PUBLIC_ARTIFACT_ROOT` to local directories and `UPLOAD_STAGING_ROOT = ""`. The local

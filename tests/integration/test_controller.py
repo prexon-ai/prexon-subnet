@@ -316,21 +316,20 @@ def test_nothing_private_about_a_job_reaches_public_storage(tmp_path):
         "dashboard/snapshot.json",
         "dashboard/index.json",
         "dashboard/models/model1-aaaaaaa.json",
+        "ledger/index.json",
+        f"ledger/{j.job_id}.json",
     }
     snapshot = json.loads((tmp_path / "public/dashboard/snapshot.json").read_text())
     assert snapshot["targets"][0]["model_id"] == t.model_id
     assert [e["score"] for e in snapshot["evaluations"]] == [2]
     for path in published:
         text = path.read_text()
-        for private in (
-            "candidate_url",
-            "qualification_url",
-            "prompts",
-            "hidden",
-            "secret",
-            "wallet",
-            "job.json",
-        ):
+        # Evaluation records carry the job's competition config, public in competitions/,
+        # but never a link into private storage.
+        hidden = ("file://", "wallet", "job.json")
+        if path.parent.name != "ledger":
+            hidden += ("candidate_url", "qualification_url", "prompts", "hidden", "secret")
+        for private in hidden:
             assert private not in text, (path.name, private)
 
 
