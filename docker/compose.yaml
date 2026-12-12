@@ -1,5 +1,5 @@
 name: prexon-subnet
-# Only the upload API runs in Docker. The validator runs on the host under pm2 and
+# The owner's upload API. The owner's validator runs on the host under pm2 and
 # writes the upload policy into ../runtime/intake-policy, which the API reads.
 services:
   api:

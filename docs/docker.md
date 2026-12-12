@@ -1,8 +1,30 @@
-# Docker: upload API and GPU worker image
+# Docker: light validator, upload API and GPU worker image
 
-Docker is used for two things: the upload API on the validator machine, and the
-image that rented Lium GPUs run for evaluations. The validator itself runs on the
-host under pm2; see the [validator guide](validator.md#start-and-monitor).
+Docker is used for three things: light validators, the upload API on the owner's
+validator machine, and the image that rented Lium GPUs run for evaluations. The
+owner's validator (`--full`) runs on the host under pm2; see the
+[validator guide](validator.md#start-and-monitor).
+
+## Run a light validator
+
+A [light validator](validator.md#light-validators) needs no GPU, storage keys,
+ports or local state, so it runs in Docker from a checkout of this repository:
+
+```bash
+cp .env.example .env  # fill in PREXON_NETWORK, PREXON_NETUID and the wallet names
+export VALIDATOR_CONTAINER_USER="$(id -u):$(id -g)"
+docker compose --env-file .env -f docker/compose.validator.yaml up --build -d
+docker compose --env-file .env -f docker/compose.validator.yaml logs -f
+```
+
+The container gets only the network, netuid and wallet names from `.env`, and the
+wallet directory (`PREXON_WALLET_PATH`, default `~/.bittensor/wallets`) mounted
+read-only; the hotkey must be unencrypted, as it is by default. It runs as
+`VALIDATOR_CONTAINER_USER` because wallet files are readable by their owner only.
+The image holds the checkout's code, competitions and settings, so after each
+`git pull` run the `up --build -d` line again: they must match the owner's release.
+Until the owner's validator has published its first results, the log shows
+`light_weights_retry` with `HTTP Error 403` and no weights are set.
 
 ## Start the upload API
 

@@ -1,0 +1,24 @@
+name: prexon-validator
+# A light validator: it sets weights from the evaluations the subnet owner's validator
+# publishes. No GPU, storage keys, ports or local state; only the hotkey to sign with.
+services:
+  validator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.validator
+    # Bittensor writes wallet files readable by their owner only, so run as that user.
+    user: "${VALIDATOR_CONTAINER_USER:?Set VALIDATOR_CONTAINER_USER to the wallet owner's uid:gid}"
+    environment:
+      PREXON_NETWORK: ${PREXON_NETWORK:-finney}
+      PREXON_NETUID: ${PREXON_NETUID:?Set PREXON_NETUID in .env}
+      PREXON_WALLET_NAME: ${PREXON_WALLET_NAME:-default}
+      PREXON_WALLET_HOTKEY: ${PREXON_WALLET_HOTKEY:-default}
+      PREXON_WALLET_PATH: /wallets
+    volumes:
+      - type: bind
+        source: ${PREXON_WALLET_PATH:-~/.bittensor/wallets}
+        target: /wallets
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped

@@ -162,6 +162,8 @@ cp .env.example .env  # then fill in the network, netuid and wallet
 pm2 start .venv/bin/prexon-validator --name prexon-validator --interpreter none
 ```
 
+or in Docker, with no Python setup: see [run a light validator](docker.md#run-a-light-validator).
+
 It needs only a registered hotkey with a validator permit and the Validator
 section of `.env` (network, netuid and wallet): no S3 keys, Lium key or Hugging
 Face token. Every ten minutes it downloads the evaluations the owner's validator

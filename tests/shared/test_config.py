@@ -6,7 +6,7 @@ from validator.config import ROOT, UPLOAD_POLICY_PATH, UPLOAD_STATE_PATH
 
 
 def test_compose_api_mounts_config_and_policy_read_only_and_gets_only_s3_secrets():
-    # The validator runs on the host under pm2; only the upload API is a container.
+    # The owner's validator runs on the host under pm2; this file runs only the upload API.
     root = Path(__file__).resolve().parents[2]
     compose = yaml.safe_load((root / "docker/compose.yaml").read_text())
     assert set(compose["services"]) == {"api"}
@@ -31,3 +31,19 @@ def test_compose_api_mounts_config_and_policy_read_only_and_gets_only_s3_secrets
     # The validator writes the policy with mode 0640, so the API runs as its user.
     assert api["user"].startswith("${API_CONTAINER_USER:?")
     assert "PREXON_" not in (root / "docker/Dockerfile.api").read_text()
+
+
+def test_compose_light_validator_gets_no_secrets_and_a_read_only_wallet():
+    root = Path(__file__).resolve().parents[2]
+    compose = yaml.safe_load((root / "docker/compose.validator.yaml").read_text())
+    (validator,) = compose["services"].values()
+    assert set(validator["environment"]) == {
+        "PREXON_NETWORK",
+        "PREXON_NETUID",
+        "PREXON_WALLET_NAME",
+        "PREXON_WALLET_HOTKEY",
+        "PREXON_WALLET_PATH",
+    }
+    assert "env_file" not in validator and "ports" not in validator
+    assert [(v["target"], v["read_only"]) for v in validator["volumes"]] == [("/wallets", True)]
+    assert "command" not in validator  # light mode is the image's default
