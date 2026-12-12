@@ -9,11 +9,10 @@ from typing import Any
 import httpx
 
 from evaluation.config import (
-    HF_TOKEN,
     LIUM_BASE_URL,
     LIUM_TEMPLATE_ID,
-    LIUM_VOLUMES,
     SSH_PUBLIC_KEY,
+    hf_token,
 )
 from shared.targets import TargetConfig
 
@@ -33,19 +32,10 @@ FAILED_POD_STATUSES = frozenset(
 )
 
 
-# Where a pod keeps its copy of the target on the competition's volume (mounted at /mnt).
-TARGET_VOLUME = "/mnt/prexon-targets"
-
-
-def worker_settings(volume: bool) -> dict[str, str]:
+def worker_settings() -> dict[str, str]:
     """Environment for the pod's evaluation, sent on stdin: SSH sessions do not see the
     image's environment, and a command line would show the token."""
-    settings = {"HF_XET_HIGH_PERFORMANCE": "1"}
-    if HF_TOKEN:
-        settings["HF_TOKEN"] = HF_TOKEN
-    if volume:
-        settings["PREXON_TARGET_VOLUME"] = TARGET_VOLUME
-    return settings
+    return {"HF_XET_HIGH_PERFORMANCE": "1", "HF_TOKEN": hf_token()}
 
 
 class RentalRefused(RuntimeError):
@@ -78,6 +68,7 @@ class LiumClient:
         template = target.lium_template_id or LIUM_TEMPLATE_ID
         if not template:
             raise ValueError("Configure a Lium template for the pinned worker image")
+        hf_token()  # The pod downloads the target with it: refuse before renting, not after.
         response = self.client.get(f"templates/{template}")
         response.raise_for_status()
         data = response.json()
@@ -107,6 +98,7 @@ class LiumClient:
             "min_cpus": hardware.min_cpus,
             "min_ram_gb": hardware.min_ram_gb,
             "min_disk_gb": hardware.min_disk_gb,
+            "min_download_mbps": hardware.min_download_mbps,
             "max_price_per_gpu_hour": min(
                 hardware.max_price_per_gpu_hour,
                 self.max_cost / (hardware.gpu_count * hours),
@@ -116,8 +108,6 @@ class LiumClient:
             "enable_backups": False,
             "skip_add_agent_ssh_key": True,
         }
-        if target.model_id in LIUM_VOLUMES:
-            request["volume_id"] = LIUM_VOLUMES[target.model_id]
         return request
 
     def quote(self, request: dict[str, Any]) -> dict[str, Any]:

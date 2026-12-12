@@ -1,0 +1,54 @@
+{
+  "model_id": "RadixArk/Qwen4-35B-A3B-NVFP4",
+  "revision": "b5e5f103d0413640b83981af5b9cb932fd0e6d53",
+  "active": true,
+  "allocation": 100,
+  "hardware": {
+    "gpu_type": "RTX PRO 6000",
+    "gpu_count": 1,
+    "min_vram_gb": 90,
+    "min_cpus": 12,
+    "min_ram_gb": 96,
+    "min_disk_gb": 200,
+    "min_download_mbps": 2000,
+    "max_price_per_gpu_hour": 3,
+    "require_nvlink": false
+  },
+  "tensor_parallel_size": 1,
+  "memory_fraction": 0.85,
+  "tokenizer_subfolder": "tokenizer-compat",
+  "server_args": [
+    "--disable-multimodal",
+    "--kv-cache-dtype",
+    "bf16",
+    "--qsa-indexer-dtype",
+    "fp8_e4m3",
+    "--linear-attn-prefill-backend",
+    "flashinfer",
+    "--linear-attn-decode-backend",
+    "flashinfer",
+    "--mamba-ssm-dtype",
+    "bfloat16",
+    "--no-ple-offload-embedding",
+    "--chunked-prefill-size",
+    "8192"
+  ],
+  "draft_server_args": [
+    "--speculative-dflash-block-size",
+    "8",
+    "--speculative-draft-kv-cache-dtype",
+    "bf16",
+    "--speculative-use-block-verification"
+  ],
+  "datasets": {
+    "chat_template_kwargs": {
+      "reasoning_effort": "xhigh"
+    },
+    "manifest": "c1e385ced27c6594f4cedb5193965266513b85061221f69152f7c701589a66af"
+  },
+  "public_reference": {
+    "artifact": "38e6dc87008745208744eee9d4f6cd009191f86e883f2affe68f0a0e195ac680",
+    "method": "dflash2"
+  },
+  "qualification_artifact": null
+}

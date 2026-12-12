@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from evaluation.config import hf_token
 from shared.checkpoints import sha256_file, validate_checkpoint
 from shared.targets import TargetConfig
 
@@ -37,7 +38,7 @@ def train_and_export(
         from huggingface_hub import snapshot_download
 
         def snapshot_resolver(model: str, revision: str) -> str:
-            return str(snapshot_download(repo_id=model, revision=revision))
+            return str(snapshot_download(repo_id=model, revision=revision, token=hf_token()))
 
     snapshot = snapshot_resolver(target.model_id, target.revision)
     parent = recipe_path.resolve().parent

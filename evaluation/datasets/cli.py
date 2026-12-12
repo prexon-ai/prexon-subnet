@@ -6,7 +6,7 @@ import argparse
 import os
 from pathlib import Path
 
-from evaluation.config import DATASET_CACHE
+from evaluation.config import DATASET_CACHE, hf_token
 from evaluation.datasets.pool import prepare_pool
 from evaluation.datasets.sources import recipe
 from shared.targets import find_competition
@@ -32,7 +32,9 @@ def main(arguments: list[str] | None = None) -> None:
         tokenizer = AutoTokenizer.from_pretrained(
             config.model_id,
             revision=config.revision,
+            subfolder=config.tokenizer_subfolder,
             trust_remote_code=False,
+            token=hf_token(),
         )
         manifest = prepare_pool(config, args.cache_dir, tokenizer, workers=args.workers)
     except ImportError:

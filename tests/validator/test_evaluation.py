@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from evaluation.sglang import SGLangClient, server_command
+from shared.targets import TargetConfig
 from tests.factories import job, target
 
 
@@ -21,10 +22,35 @@ def test_launch_pins_target_and_only_enables_draft_for_speculative_arm(tmp_path)
     assert "--disable-radix-cache" in draft
 
 
+def test_competition_flags_reach_every_arm_and_draft_flags_only_the_draft_arm(tmp_path):
+    t = target().model_copy(
+        update={
+            "server_args": ("--kv-cache-dtype", "bf16"),
+            "draft_server_args": ("--speculative-use-block-verification",),
+            "tokenizer_subfolder": "tokenizer-compat",
+        }
+    )
+    staged = tmp_path / "target"
+    normal = server_command(t, 30000, None, staged)
+    draft = server_command(t, 30000, tmp_path / "draft", staged)
+    for command in (normal, draft):
+        assert command[command.index("--kv-cache-dtype") + 1] == "bf16"
+        assert command[command.index("--tokenizer-path") + 1] == str(staged / "tokenizer-compat")
+    assert "--speculative-use-block-verification" in draft
+    assert "--speculative-use-block-verification" not in normal
+
+
+def test_competition_flags_never_enable_remote_code():
+    data = target().model_dump()
+    for key in ("server_args", "draft_server_args"):
+        with pytest.raises(ValueError, match="remote code"):
+            TargetConfig.model_validate({**data, key: ["--trust-remote-code"]})
+
+
 def test_engine_holds_only_as_many_requests_as_the_busiest_workload_sends(tmp_path):
     # SGLang otherwise allows 48 requests at once for speculative decoding, and a hybrid model
-    # reserves draft state for each of them and each draft token: on Qwen3.8-27B that left no
-    # memory for the KV cache. The cap is never below a workload's concurrency, so nothing queues.
+    # reserves draft state for each of them and each draft token, which once left no memory
+    # for the KV cache. The cap is never below a workload's concurrency, so nothing queues.
     t = target()
     busiest = max(w.concurrency for w in t.workloads)
     for draft in (None, tmp_path / "draft"):

@@ -120,7 +120,7 @@ and GPU topology in a pilot.
 
 Processes started over SSH do not see the image's environment, so the host sends the
 worker its settings on stdin when it starts a job: `HF_XET_HIGH_PERFORMANCE=1`, the
-`HF_TOKEN` from `.env` if set, and `PREXON_TARGET_VOLUME` when a volume is attached. The
+`HF_TOKEN` from `.env`. The
 target is staged on local disk (`PREXON_TARGET_CACHE`, default `/tmp/prexon-targets`).
 Workers receive scoped job URLs, never the controller's wallet or provider credentials.
 Standalone evaluation uses the same image through `evaluation.remote`, with

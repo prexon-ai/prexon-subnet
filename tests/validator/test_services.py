@@ -108,6 +108,8 @@ def test_lium_rent_uses_exact_idempotency_and_bounded_termination(tmp_path, set_
     request = provider.build_request(session, target())
     assert request["termination_hours"] == 2
     assert request["max_price_per_gpu_hour"] == 2
+    assert request["min_download_mbps"] == 1000
+    assert "volume_id" not in request
     assert provider.rent(session["id"], request) == "pod"
     assert provider.rent(session["id"], request) == "pod"
     assert requests[-1].content == requests[-2].content
@@ -179,30 +181,33 @@ def test_lium_template_names_image_and_tag_separately(tmp_path, set_config, tag,
             provider.build_request(session, competition)
 
 
-def test_lium_rental_mounts_only_its_own_competitions_volume(tmp_path, set_config):
-    key = tmp_path / "id.pub"
-    key.write_text("ssh-ed25519 public")
-    template = {"docker_image": "image", "docker_image_digest": "sha256:" + "a" * 64}
+def test_lium_rental_is_refused_before_renting_without_a_hugging_face_token(set_config):
+    requests = []
     client = httpx.Client(
         base_url="https://lium.io/api",
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=template)),
+        transport=httpx.MockTransport(lambda r: requests.append(r) or httpx.Response(500)),
     )
-    set_config(LIUM_TEMPLATE_ID="template", SSH_PUBLIC_KEY=key, LIUM_VOLUMES={"org/model1": "vol"})
+    set_config(LIUM_TEMPLATE_ID="template", HF_TOKEN="")
     provider = LiumProvider("key", 100, client=client)
-    session = {"id": "a" * 32, "started_at": 1, "deadline": 3601}
-    assert provider.build_request(session, target(1))["volume_id"] == "vol"
-    assert "volume_id" not in provider.build_request(session, target(2))
+    with pytest.raises(ValueError, match="HF_TOKEN"):
+        provider.build_request({"id": "a" * 32, "started_at": 1, "deadline": 3601}, target())
+    assert not requests
 
 
-@pytest.mark.parametrize("model, volume", [(1, True), (2, False)])
-def test_lium_worker_gets_settings_and_token_on_stdin_never_in_the_command(
-    monkeypatch, set_config, model, volume
-):
+def test_competitions_cannot_turn_off_the_download_floor():
+    # Lium rejects 0; a slower floor is a positive number.
+    from shared.targets import Hardware
+
+    with pytest.raises(ValueError):
+        Hardware(gpu_type="H100", min_vram_gb=80, min_download_mbps=0)
+
+
+def test_lium_worker_gets_settings_and_token_on_stdin_never_in_the_command(monkeypatch, set_config):
     import json
 
     from tests.factories import job
 
-    set_config(HF_TOKEN="hf_secret", LIUM_VOLUMES={"org/model1": "vol"})
+    set_config(HF_TOKEN="hf_secret")
     client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
     provider = LiumProvider("key", 100, client=client)
     monkeypatch.setattr(provider, "status", lambda pod_id: {"ssh_connect_cmd": "ssh root@host"})
@@ -211,12 +216,11 @@ def test_lium_worker_gets_settings_and_token_on_stdin_never_in_the_command(
         "validator.providers.lium.subprocess.run",
         lambda argv, **kwargs: runs.append((argv, kwargs)),
     )
-    provider.launch("pod-1", job(target(model)), "https://job", "https://result")
+    provider.launch("pod-1", job(target()), "https://job", "https://result")
     ((argv, kwargs),) = runs
     settings = json.loads(kwargs["input"])["env"]
     assert "hf_secret" not in " ".join(argv)
-    assert settings["HF_TOKEN"] == "hf_secret" and settings["HF_XET_HIGH_PERFORMANCE"] == "1"
-    assert ("PREXON_TARGET_VOLUME" in settings) is volume
+    assert settings == {"HF_TOKEN": "hf_secret", "HF_XET_HIGH_PERFORMANCE": "1"}
 
 
 def test_lium_launch_script_starts_the_worker_with_the_settings_it_receives(monkeypatch):

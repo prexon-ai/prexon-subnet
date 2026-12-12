@@ -31,41 +31,6 @@ def test_target_is_downloaded_once_straight_into_local_staging(tmp_path):
     assert calls == [("org/model1", "a" * 40)]
 
 
-def test_download_is_saved_to_the_volume_for_later_rentals(tmp_path):
-    calls = []
-    volume = tmp_path / "volume"
-    stage_target(target(), tmp_path / "first", download=fake_download(calls), volume=volume)
-
-    def no_download(*args):
-        pytest.fail("Downloaded although the volume holds a complete copy")
-
-    local = stage_target(target(), tmp_path / "second", download=no_download, volume=volume)
-    assert (local / "model.safetensors").read_bytes() == b"target weights"
-    assert (local / "config.json").read_text() == "{}"
-    assert not (local / ".cache").exists()
-    assert calls == [("org/model1", "a" * 40)]
-
-
-def test_volume_copy_that_does_not_match_its_record_is_downloaded_again(tmp_path):
-    calls = []
-    volume = tmp_path / "volume"
-    stage_target(target(), tmp_path / "first", download=fake_download(calls), volume=volume)
-    (copy,) = [p for p in volume.iterdir() if p.is_dir()]
-    (copy / "model.safetensors").write_bytes(b"cut short")
-    local = stage_target(
-        target(), tmp_path / "second", download=fake_download(calls), volume=volume
-    )
-    assert (local / "model.safetensors").read_bytes() == b"target weights"
-    assert len(calls) == 2
-
-
-def test_volume_that_cannot_be_written_does_not_stop_the_evaluation(tmp_path):
-    volume = tmp_path / "volume"
-    volume.write_text("not a directory")
-    local = stage_target(target(), tmp_path / "local", download=fake_download([]), volume=volume)
-    assert (local / "model.safetensors").read_bytes() == b"target weights"
-
-
 def test_target_staging_deadline_kills_process_without_executor_shutdown_delay(
     tmp_path, monkeypatch
 ):

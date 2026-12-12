@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, model_serializer, model_validator
 
+from evaluation.config import hf_token
 from shared.targets import (
     DEFAULT_BUCKETS,
     DatasetSource,
@@ -26,6 +27,15 @@ class PreparationConfig(FrozenModel):
     sources: tuple[DatasetSource, ...] = Field(min_length=1)
     buckets: tuple[LengthBucket, ...] = DEFAULT_BUCKETS
     chat_template_kwargs: dict[str, str | bool | int] = {}
+    tokenizer_subfolder: str = ""
+
+    @model_serializer(mode="wrap")
+    def _without_default_tokenizer(self, handler: Any) -> dict[str, Any]:
+        # Banks prepared before this setting existed were hashed without it.
+        data: dict[str, Any] = handler(self)
+        if not self.tokenizer_subfolder:
+            data.pop("tokenizer_subfolder", None)
+        return data
 
     @model_validator(mode="after")
     def valid_preparation(self) -> PreparationConfig:
@@ -51,6 +61,7 @@ def recipe(competition: TargetConfig) -> PreparationConfig:
         sources=datasets.sources,
         buckets=datasets.buckets,
         chat_template_kwargs=datasets.chat_template_kwargs,
+        tokenizer_subfolder=competition.tokenizer_subfolder,
     )
 
 
@@ -103,4 +114,5 @@ def source_rows(source: DatasetSource) -> Iterable[dict[str, Any]]:
             streaming=True,
             # Read only the column a prompt uses, not stored answers or solutions.
             columns=[COLUMNS[source.kind]],
+            token=hf_token(),
         )

@@ -3,8 +3,7 @@
 Each round takes its prompts by the competition's `datasets.mix`: a percent per category
 and length bucket, adding up to 100. In the default (in `competitions/shared.json`) long
 prompts all come from chat and maths prompts are all short, because coding questions are
-almost never long and maths problems rarely pass 512 tokens (the Qwen3.8-27B bank has
-215,504 long chat prompts but 1 long code, 111 medium maths and 3 long maths prompts):
+almost never long and maths problems rarely pass 512 tokens:
 
 | % of a round | short | medium | long | total |
 | --- | --- | --- | --- | --- |
@@ -44,7 +43,7 @@ uv sync --frozen --extra datasets
 
 The recipe is the competition's own settings: its model and revision, the pinned
 `sources` in `competitions/shared.json`, and the model's `chat_template_kwargs` (for
-example `{"reasoning_effort": "xhigh"}` for Qwen3.8) in its file in `competitions/`.
+example `{"reasoning_effort": "xhigh"}` for Qwen4) in its file in `competitions/`.
 Preparation streams every configured split, reading only the column a prompt uses; the
 first pass can take substantial CPU time, bandwidth and disk. It does not download model
 weights or rent GPUs. It loads the target tokenizer with remote code disabled and applies
@@ -52,7 +51,7 @@ its chat template with `add_generation_prompt=true`. Tokenizing runs on every CP
 default (`--workers`); the bank is the same byte for byte for any number of workers.
 
 ```bash
-uv run --extra datasets prexon-evaluate prepare-datasets --competition Qwen/Qwen3.8-27B
+uv run --extra datasets prexon-evaluate prepare-datasets --competition RadixArk/Qwen4-35B-A3B-NVFP4
 ```
 
 The command prints a manifest SHA-256. The completed snapshot lives at
@@ -110,10 +109,7 @@ Competition files accept:
 
 Remove inline `prompts` when configuring datasets. Each workload needs at least
 `min_unique_prompts` requests and enough context for its longest input bucket
-plus `output_tokens`. Request counts grow with concurrency to keep a round affordable: on
-one H200, Qwen3.8-27B with its DFlash2 reference generated about 147 tokens/s one at a
-time, 479 at 8 and 608 at 32, so 64, 256 and 512 requests of 256 tokens take about 2, 2.5
-and 3.5 minutes per repeat, and three repeats about 25 minutes in head mode. These sizes are still not a proven sample for detecting a 1.5% gain.
+plus `output_tokens`. Request counts grow with concurrency to keep a round affordable. These sizes are still not a proven sample for detecting a 1.5% gain.
 Calibrate diversity, total output work, repeats, variance and GPU cost before production. Repeats reuse the selected prompts to
 measure execution noise; they do not count as additional unique inputs. Output
 budgets remain configurable per workload: add cells for short/long outputs or

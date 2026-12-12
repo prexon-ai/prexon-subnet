@@ -52,6 +52,11 @@ def server_command(
         "--random-seed",
         "42",
     ]
+    if target.tokenizer_subfolder:
+        if target_path is None:
+            raise ValueError("A tokenizer subfolder needs the staged target")
+        command += ["--tokenizer-path", str(target_path / target.tokenizer_subfolder)]
+    command += target.server_args
     if draft is not None:
         command += [
             "--speculative-algorithm",
@@ -60,6 +65,7 @@ def server_command(
             str(draft),
             "--speculative-num-draft-tokens",
             str(target.draft_tokens),
+            *target.draft_server_args,
         ]
     return command
 

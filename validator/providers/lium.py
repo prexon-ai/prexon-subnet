@@ -6,7 +6,6 @@ import json
 import shlex
 import subprocess
 
-from evaluation.config import LIUM_VOLUMES
 from evaluation.lium_api import LiumClient, worker_settings
 from evaluation.ssh import ssh_arguments
 from shared.contracts import EvaluationJob
@@ -25,8 +24,7 @@ with open('/tmp/prexon-worker/launcher.log','ab') as log:
 class LiumProvider(LiumClient):
     def launch(self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str) -> None:
         pod = self.status(pod_id)
-        # The same volume decision as build_request made when renting this pod.
-        settings = worker_settings(job.target.model_id in LIUM_VOLUMES)
+        settings = worker_settings()
         subprocess.run(
             [
                 *ssh_arguments(pod["ssh_connect_cmd"], pod_id),

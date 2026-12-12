@@ -16,12 +16,13 @@ ENV_KEYS = (
     "S3_SECRET_ACCESS_KEY",
     "LIUM_API_KEY",
     "LIUM_TEMPLATE_ID",
-    "LIUM_VOLUMES",
     "SSH_PRIVATE_KEY",
     "SSH_PUBLIC_KEY",
 )
 for key in ENV_KEYS:
     os.environ[key] = ""
+# Every download requires a token, so tests get a stand-in instead of the owner's.
+os.environ["HF_TOKEN"] = "hf_test"
 
 PACKAGES = {"api", "evaluation", "miner", "shared", "validator"}
 CONFIGS = ("validator.config", "evaluation.config")

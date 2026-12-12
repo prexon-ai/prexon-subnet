@@ -30,7 +30,11 @@ its own settings: `model_id` (the competition ID), `revision`, `active`, `alloca
 that model by `prexon-evaluate prepare-datasets --competition MODEL_ID` with its
 `datasets.chat_template_kwargs`), and optional `public_reference` and `qualification_artifact`
 (see `docs/examples/competition.json`). A competition file may override any shared
-setting; nested objects merge. Changing `shared.json` changes every competition's
+setting; nested objects merge. Three settings serve models that need more than the
+defaults: `tokenizer_subfolder` names the tokenizer's folder in the target repo when the
+root tokenizer needs remote code (for example `tokenizer-compat`; the prompt bank and
+SGLang both use it), `server_args` adds SGLang flags to every arm, and `draft_server_args`
+adds flags only to the arms that load a draft head. Neither may enable remote code. Changing `shared.json` changes every competition's
 benchmark, so each one needs a new qualification record. The validator evaluates only
 competitions with `"active": true`, and their allocations must add up to 100 (the config
 tests check it). Files are only added: keep retired models with `"active": false`; a model
@@ -175,8 +179,7 @@ reuse canonical bytes when their staging upload is unavailable.
 
 ## Rentals and publication
 
-Lium templates must match the target's image digest. Configure SSH keys, optional
-persistent volumes, session budgets, and provider-side key limits. Workers use
+Lium templates must match the target's image digest. Configure SSH keys, session budgets, and provider-side key limits. Workers use
 `/opt/prexon/.venv/bin/python` and receive only scoped job/plan/result URLs.
 Persistent model downloads are staged locally; engines restart between
 configurations. Draft-only hot swapping is not enabled.

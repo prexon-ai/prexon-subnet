@@ -50,8 +50,8 @@ and use the resolved recipe hash in your provenance record.
 Use the standalone evaluator for either miner benchmarking or subnet development:
 
 ```bash
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head \
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
   --mode full --public-head /path/public-reference
 ```
 

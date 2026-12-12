@@ -87,8 +87,8 @@ limits, and command options.
 The same evaluator is available to miners and validators:
 
 ```bash
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head \
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
   --mode full --public-head /path/public-reference
 ```
 

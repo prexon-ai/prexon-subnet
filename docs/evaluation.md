@@ -8,8 +8,8 @@ they do not admit submissions, promote winners, or publish weights.
 
 ```bash
 uv sync --frozen
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head \
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
   --mode full --public-head /path/public-reference
 ```
 
@@ -54,7 +54,6 @@ validators use the same section:
 ```dotenv
 LIUM_API_KEY=your-private-key
 LIUM_TEMPLATE_ID=your-template-id
-LIUM_VOLUMES=Qwen/Qwen3.8-27B=your-volume-id
 HF_TOKEN=your-read-only-token
 SSH_PRIVATE_KEY=~/.ssh/id_ed25519
 SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub
@@ -62,17 +61,17 @@ SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub
 
 One template serves every competition: it runs the worker image pinned in
 `competitions/shared.json` (image, tag and digest must match it exactly, start command
-`sleep infinity`, port 22). A competition file's `lium_template_id` overrides it. Volumes
-are optional and per competition: Lium mounts a volume at `/mnt`, and a volume attaches to
-one pod at a time. The first rental downloads the model to the pod's local disk and then
-saves a copy to `/mnt/prexon-targets` on the volume; later rentals copy it from there
-instead of downloading. `target-staging.log` in each run's logs says which way the model
-came and how long it took.
+`sleep infinity`, port 22). A competition file's `lium_template_id` overrides it.
 
-`HF_TOKEN` is optional. Hugging Face serves signed-in downloads faster and with higher
-rate limits. The token is sent to every rented pod, so use a read-only one: the targets
-are public models. Pods download in Hugging Face's high-performance mode
-(`HF_XET_HIGH_PERFORMANCE=1`) either way.
+Each rental downloads the target from Hugging Face to the pod's local disk;
+`target-staging.log` in the run's logs says how long it took. The download is bound by
+the host's connection, so a competition's `hardware.min_download_mbps` (default 1000)
+rents only hosts whose download speed, as Lium measures it, is at least that many Mbit/s.
+
+`HF_TOKEN` is required: every model, tokenizer and dataset download uses it, and
+nothing is rented without it. The token is sent to every rented pod, so use a read-only
+one: the targets are public models. Pods download in Hugging Face's high-performance
+mode (`HF_XET_HIGH_PERFORMANCE=1`).
 
 `evaluation/config.py` holds the other values: the Lium URL, the dataset cache and the
 default round limits (`SESSION_SECONDS`, `SESSION_MAX_COST`), which
@@ -80,8 +79,8 @@ default round limits (`SESSION_SECONDS`, `SESSION_MAX_COST`), which
 
 The host can be CPU-only. A [qualified worker image](docker.md) must supply SGLang/Torch and
 working SSH. Frozen heads and the selected plan travel over SSH; host credentials
-and the full dataset corpus stay on the host. The target is downloaded or staged
-inside the GPU pod; a competition's volume keeps a copy between rentals.
+and the full dataset corpus stay on the host. The target is downloaded
+inside the GPU pod.
 
 Use `--backend pod` to evaluate in an existing GPU environment. If the runtime is
 installed system-wide, create the project venv with
@@ -103,7 +102,7 @@ unfinished runs resume; changed inputs require cleanup first.
 
 ```bash
 # Validate and quote without renting.
-uv run prexon-evaluate --competition Qwen/Qwen3.8-27B --head /path/exported-head --dry-run
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head --dry-run
 
 # Retry cleanup of unfinished rentals.
 uv run prexon-evaluate --cleanup-only

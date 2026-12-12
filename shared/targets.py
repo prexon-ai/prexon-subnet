@@ -34,6 +34,8 @@ class Hardware(FrozenModel):
     min_cpus: int = Field(default=4, ge=1)
     min_ram_gb: Positive = 32
     min_disk_gb: Positive = 100
+    # The host's measured download speed (Lium's figure), in Mbit/s: the pod downloads the target.
+    min_download_mbps: int = Field(default=1000, ge=1)
     max_price_per_gpu_hour: Positive = 3
     require_nvlink: bool = False
 
@@ -59,7 +61,7 @@ DEFAULT_BUCKETS = (
 )
 # Percent of a round's prompts per category and length. Long prompts all come from chat
 # and maths prompts are all short: coding questions are almost never long, and maths
-# problems rarely pass 512 tokens (Qwen3.8-27B's bank has 111 medium ones).
+# problems rarely pass 512 tokens.
 DEFAULT_MIX: dict[str, dict[str, float]] = {
     "chat": {"short": 10, "medium": 10, "long": 30},
     "code": {"short": 10, "medium": 20},
@@ -186,6 +188,11 @@ class TargetConfig(FrozenModel):
     # Operator qualification of the exact runtime/profile is separate from finite output tests.
     qualification_artifact: Digest | None = None
     tensor_parallel_size: int = Field(default=1, ge=1)
+    # The tokenizer's folder in the target repo, for repos whose root tokenizer runs remote code.
+    tokenizer_subfolder: str = Field(default="", pattern=r"^(?:[\w-][\w.-]*)?$")
+    # Extra SGLang flags for every arm, and for the arms that load a draft.
+    server_args: tuple[str, ...] = ()
+    draft_server_args: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def valid_profile(self) -> TargetConfig:
@@ -195,6 +202,10 @@ class TargetConfig(FrozenModel):
             raise ValueError("Workload names must be unique")
         if not self.methods or len(set(self.methods)) != len(self.methods):
             raise ValueError("Specify unique supported speculative methods")
+        if any(
+            a.startswith("--trust-remote-code") for a in self.server_args + self.draft_server_args
+        ):
+            raise ValueError("Competitions never run remote code")
         if self.tensor_parallel_size != self.hardware.gpu_count:
             raise ValueError("tensor_parallel_size must match the total GPU allocation")
         if any(w.output_tokens >= self.context_length for w in self.workloads):

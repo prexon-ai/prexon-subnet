@@ -113,6 +113,9 @@ def test_sampling_rejects_insufficient_pool_and_changed_cache(tmp_path):
         workload["requests"] = 100
     with pytest.raises(ValueError, match="Insufficient"):
         select_round(TargetConfig.model_validate(data), tmp_path, "seed")
+    other_tokenizer = config.model_copy(update={"tokenizer_subfolder": "tokenizer-compat"})
+    with pytest.raises(ValueError, match="tokenizer"):
+        select_round(other_tokenizer, tmp_path, "seed")
     shard = manifest.shards[0]
     path = tmp_path / manifest.identity / shard.data_file
     path.write_bytes(path.read_bytes() + b"corrupt")
@@ -369,6 +372,7 @@ def test_sources_stream_only_the_column_each_prompt_uses(monkeypatch):
         list(source_rows(source))
         assert calls[-1][1]["columns"] == [column]
         assert calls[-1][1]["streaming"] is True
+        assert calls[-1][1]["token"] == "hf_test"
 
 
 def test_parallel_preparation_writes_the_same_bank_byte_for_byte(tmp_path, monkeypatch):
@@ -407,6 +411,23 @@ def test_bank_recipe_comes_from_the_competition():
         recipe(competition.model_copy(update={"datasets": DatasetConfig(manifest="c" * 64)}))
 
 
+def test_a_tokenizer_folder_reaches_the_bank_recipe_and_older_banks_keep_their_hash():
+    from evaluation.datasets.sources import recipe
+    from shared.targets import DatasetConfig, DatasetSource
+
+    source = DatasetSource(kind="math", category="math", repo_id="org/math", revision="b" * 40)
+    competition = target().model_copy(
+        update={
+            "datasets": DatasetConfig(manifest="c" * 64, sources=(source,)),
+            "tokenizer_subfolder": "tokenizer-compat",
+        }
+    )
+    assert recipe(competition).model_dump()["tokenizer_subfolder"] == "tokenizer-compat"
+    # Banks prepared before the setting existed were hashed without it.
+    plain = recipe(competition.model_copy(update={"tokenizer_subfolder": ""}))
+    assert "tokenizer_subfolder" not in plain.model_dump()
+
+
 def test_prepare_datasets_builds_the_named_competitions_bank(tmp_path, monkeypatch, capsys):
     import sys
     from types import SimpleNamespace
@@ -422,21 +443,28 @@ def test_prepare_datasets_builds_the_named_competitions_bank(tmp_path, monkeypat
     competition = competition.model_copy(update={"datasets": datasets})
     write_competitions(competition)
     calls = []
+    loads = []
 
     def prepare(config, cache, tokenizer, *, workers):
         calls.append((config, cache, workers))
         return SimpleNamespace(identity="d" * 64, shards=(), skipped_rows=0, duplicate_rows=0)
 
+    def load(*args, **kwargs):
+        loads.append(kwargs)
+        return object()
+
     monkeypatch.setattr(cli, "prepare_pool", prepare)
     monkeypatch.setitem(
         sys.modules,
         "transformers",
-        SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=lambda *a, **k: object())),
+        SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=load)),
     )
     cli.main(
         ["--competition", competition.model_id, "--cache-dir", str(tmp_path), "--workers", "3"]
     )
     assert calls == [(recipe(competition), tmp_path, 3)]
+    assert loads[0]["trust_remote_code"] is False and loads[0]["subfolder"] == ""
+    assert loads[0]["token"] == "hf_test"
     assert "d" * 64 in capsys.readouterr().out
 
 

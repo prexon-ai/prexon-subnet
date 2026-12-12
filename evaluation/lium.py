@@ -435,7 +435,7 @@ def evaluate_on_lium(
                 if code:
                     raise RuntimeError("Could not transfer evaluation inputs")
                 # Detached execution and a remote lock allow host restart without duplicate engines.
-                settings = worker_settings(bool(state["request"].get("volume_id")))
+                settings = worker_settings()
                 if run_when_reachable(command("start"), data=json.dumps(settings).encode()):
                     raise RuntimeError("Could not start remote evaluation")
                 returned = staging / "returned.json"

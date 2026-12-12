@@ -99,7 +99,12 @@ def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
     if policy is None:
         raise ValueError("Target has no dataset configuration")
     manifest = load_manifest(cache, policy.manifest)
-    if (manifest.config.model_id, manifest.config.revision) != (target.model_id, target.revision):
+    recorded = manifest.config
+    if (recorded.model_id, recorded.revision, recorded.tokenizer_subfolder) != (
+        target.model_id,
+        target.revision,
+        target.tokenizer_subfolder,
+    ):
         raise ValueError("Dataset tokenizer does not match target revision")
     expected_buckets = {(b.name, b.min_tokens, b.max_tokens) for b in policy.buckets}
     if expected_buckets != {(b.name, b.min_tokens, b.max_tokens) for b in manifest.config.buckets}:

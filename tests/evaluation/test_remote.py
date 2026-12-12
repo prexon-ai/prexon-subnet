@@ -89,12 +89,11 @@ def test_start_gives_the_evaluation_the_settings_sent_on_stdin(tmp_path, monkeyp
     monkeypatch.setattr(
         "evaluation.remote.subprocess.Popen", lambda argv, **kwargs: started.append(kwargs)
     )
-    settings = {"HF_TOKEN": "hf_secret", "PREXON_TARGET_VOLUME": "/mnt/prexon-targets"}
+    settings = {"HF_TOKEN": "hf_secret"}
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(settings).encode())))
     monkeypatch.setattr(sys, "argv", ["remote", "start", "--root", str(tmp_path)])
     remote.main()
     assert started[0]["env"]["HF_TOKEN"] == "hf_secret"
-    assert started[0]["env"]["PREXON_TARGET_VOLUME"] == "/mnt/prexon-targets"
     assert started[0]["env"]["PATH"]
 
 

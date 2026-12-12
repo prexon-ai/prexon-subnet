@@ -173,28 +173,11 @@ def test_a_failed_status_request_does_not_end_the_rental(rental, monkeypatch):
     assert calls.count("rent") == 1
 
 
-@pytest.mark.parametrize(
-    "token, volume, expected",
-    [
-        (
-            "hf_secret",
-            "vol",
-            {
-                "HF_TOKEN": "hf_secret",
-                "HF_XET_HIGH_PERFORMANCE": "1",
-                "PREXON_TARGET_VOLUME": "/mnt/prexon-targets",
-            },
-        ),
-        ("", None, {"HF_XET_HIGH_PERFORMANCE": "1"}),
-    ],
-)
 def test_pod_gets_its_settings_and_token_on_stdin_never_in_the_command(
-    rental, monkeypatch, set_config, token, volume, expected
+    rental, monkeypatch, set_config
 ):
     lium, config, head, output, calls, provider, _ = rental
-    set_config(HF_TOKEN=token)
-    request = {"termination_hours": 1, **({"volume_id": volume} if volume else {})}
-    monkeypatch.setattr(provider, "build_request", lambda self, session, profile: request)
+    set_config(HF_TOKEN="hf_secret")
     original = lium.SshTransport.run
     sent = []
 
@@ -207,7 +190,7 @@ def test_pod_gets_its_settings_and_token_on_stdin_never_in_the_command(
     lium.evaluate_on_lium(config, head, output, api_key="secret")
     ((argv, settings),) = sent
     assert "hf_secret" not in " ".join(argv)
-    assert settings == expected
+    assert settings == {"HF_TOKEN": "hf_secret", "HF_XET_HIGH_PERFORMANCE": "1"}
 
 
 def test_rental_waits_for_ssh_on_a_pod_that_reports_running_early(rental, monkeypatch):
