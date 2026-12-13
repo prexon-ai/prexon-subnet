@@ -233,7 +233,7 @@ class Controller:
                 publish_history(*public, now, self.snapshot.block)
                 # Only decisions already in the private backup may appear in the public ledger.
                 if backed_up:
-                    publish_ledger(self.state, self.public_store, now)
+                    publish_ledger(self.state, self.public_store, self.targets, now)
             except Exception as exc:
                 log.error("dashboard_publication_retry error=%s", type(exc).__name__)
 

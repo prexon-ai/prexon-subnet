@@ -167,9 +167,9 @@ or in Docker, with no Python setup: see [run a light validator](docker.md#run-a-
 It needs only a registered hotkey with a validator permit and the Validator
 section of `.env` (network, netuid and wallet): no S3 keys, Lium key or Hugging
 Face token. Every ten minutes it downloads the evaluations the owner's validator
-published under `ledger/` in the public bucket, re-scores each one with the same
-code, replays the winners in order, and sets weights from them with the current
-UID owners. Keep the checkout on the owner's release: the competitions and the
+published under `ledger/<model ID>/` in the public bucket for each active
+competition, re-scores each one with the same code, replays the winners in order,
+and sets weights from them with the current UID owners. Keep the checkout on the owner's release: the competitions and the
 scoring code must match the ones that made the decisions.
 
 It sets nothing, and logs `light_weights_retry` with the reason, when a record does

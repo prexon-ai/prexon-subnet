@@ -10,7 +10,7 @@ from tests.factories import evidence, target
 from tests.validator.test_state import admit
 from validator.competition import emission_weights, score_evidence
 from validator.config import BURN_UID, NETUID, NETWORK
-from validator.ledger import INDEX, LedgerRecord, publish_ledger, replay, run_light
+from validator.ledger import LedgerRecord, publish_ledger, replay, run_light
 from validator.state import State
 
 SIGNED = "https://private.example/head?X-Amz-Signature=secret"
@@ -44,13 +44,13 @@ def decided(tmp_path):
         )
         state.complete_job(job, result, score_evidence(job, result), now + 3)
     public = ArtifactStore(str(tmp_path / "public"))
-    publish_ledger(state, public, 21610)
+    publish_ledger(state, public, (t,), 21610)
     return state, public, t
 
 
 def test_light_validator_sets_the_owner_weights_from_published_evaluations(tmp_path):
     state, public, t = decided(tmp_path)
-    ids = json.loads(public.read_bytes(INDEX))
+    ids = json.loads(public.read_bytes("ledger/org/model1/index.json"))
     assert [r["id"] for r in state.evaluations()] == ids
     assert [s["status"] for s in state.evaluations()] == ["won", "lost"]
     assert not any(b"X-Amz-Signature" in p.read_bytes() for p in Path(public.root).rglob("*.json"))
@@ -66,8 +66,8 @@ def test_light_validator_sets_the_owner_weights_from_published_evaluations(tmp_p
 def test_light_validator_refuses_records_its_code_would_not_decide_the_same_way(tmp_path):
     _, public, t = decided(tmp_path)
     win, loss = (
-        LedgerRecord.model_validate_json(public.read_bytes(f"ledger/{i}.json"))
-        for i in json.loads(public.read_bytes(INDEX))
+        LedgerRecord.model_validate_json(public.read_bytes(f"ledger/org/model1/{i}.json"))
+        for i in json.loads(public.read_bytes("ledger/org/model1/index.json"))
     )
     no_chain = Chain({}).block_hash
     flipped = loss.model_copy(update={"decision": win.decision})
@@ -89,3 +89,23 @@ def test_light_validator_refuses_records_its_code_would_not_decide_the_same_way(
     with pytest.raises(ValueError, match="prompt seed"):
         replay([win.model_copy(update={"job": seeded})], (t,), lambda block: "0x" + "b" * 64)
     assert replay([win, loss], (t,), no_chain)[0].uid == 1
+
+
+def test_light_validators_read_only_the_active_models_ledgers(tmp_path):
+    state, public, t = decided(tmp_path)
+    new = target(2, allocation=50)
+    # A model with no decisions yet still gets an index, so light validators can start.
+    publish_ledger(state, public, (t, new), 21620)
+    assert json.loads(public.read_bytes("ledger/org/model2/index.json")) == []
+    fetched = []
+
+    def fetch(key):
+        fetched.append(key)
+        return public.read_bytes(key)
+
+    chain = Chain({1: "miner1"})
+    stop = threading.Event()
+    stop.set()
+    run_light(chain, (new,), fetch, stop)
+    assert fetched == ["ledger/org/model2/index.json"]
+    assert chain.published == [{BURN_UID: 1.0}]

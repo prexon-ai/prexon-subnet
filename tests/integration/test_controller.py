@@ -316,8 +316,8 @@ def test_nothing_private_about_a_job_reaches_public_storage(tmp_path):
         "dashboard/snapshot.json",
         "dashboard/index.json",
         "dashboard/models/model1-aaaaaaa.json",
-        "ledger/index.json",
-        f"ledger/{j.job_id}.json",
+        "ledger/org/model1/index.json",
+        f"ledger/org/model1/{j.job_id}.json",
     }
     snapshot = json.loads((tmp_path / "public/dashboard/snapshot.json").read_text())
     assert snapshot["targets"][0]["model_id"] == t.model_id
@@ -327,7 +327,7 @@ def test_nothing_private_about_a_job_reaches_public_storage(tmp_path):
         # Evaluation records carry the job's competition config, public in competitions/,
         # but never a link into private storage.
         hidden = ("file://", "wallet", "job.json")
-        if path.parent.name != "ledger":
+        if "ledger" not in path.relative_to(tmp_path / "public").parts:
             hidden += ("candidate_url", "qualification_url", "prompts", "hidden", "secret")
         for private in hidden:
             assert private not in text, (path.name, private)
@@ -380,4 +380,4 @@ def test_the_public_ledger_waits_for_the_private_backup(tmp_path, monkeypatch):
     monkeypatch.undo()
     controller.tick(21604)
     assert store.exists("state/validator.sqlite3")
-    assert (tmp_path / f"public/ledger/{j.job_id}.json").exists()
+    assert (tmp_path / f"public/ledger/{t.model_id}/{j.job_id}.json").exists()

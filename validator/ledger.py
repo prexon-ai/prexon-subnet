@@ -1,9 +1,10 @@
 """Every decided evaluation, public, so validators without GPUs can recompute the weights.
 
-The owner's validator publishes each decision once as `ledger/<job_id>.json` and lists
-them in decision order in `ledger/index.json`. A light validator re-scores every record
-with the same code, replays the awards and sets weights from them. It cannot check the
-measurements themselves: that needs the GPU run.
+The owner's validator publishes each decision once as `ledger/<model_id>/<job_id>.json`
+and lists each model's in decision order in `ledger/<model_id>/index.json`. A light
+validator reads only the active models, re-scores every record with the same code,
+replays the awards and sets weights from them. It cannot check the measurements
+themselves: that needs the GPU run.
 """
 
 from __future__ import annotations
@@ -34,8 +35,6 @@ from validator.state import State, target_key
 
 log = logging.getLogger(__name__)
 
-INDEX = "ledger/index.json"
-
 
 class LedgerRecord(FrozenModel):
     job: EvaluationJob
@@ -44,11 +43,18 @@ class LedgerRecord(FrozenModel):
     decided_at: float
 
 
-def publish_ledger(state: State, store: ArtifactStore, now: float) -> None:
-    """Publish each decided evaluation once, then the index of them in decision order."""
-    listed = []
+def publish_ledger(
+    state: State, store: ArtifactStore, targets: tuple[TargetConfig, ...], now: float
+) -> None:
+    """Publish each decided evaluation once, then each model's index of them in decision order."""
+    # Active models get an index before their first decision, so light validators can start.
+    listed: dict[str, list[str]] = {t.model_id: [] for t in targets}
+    blocked: set[str] = set()
     for row in sorted(state.evaluations(), key=lambda r: r["decided_at"]):
-        key = f"ledger/{row['id']}.json"
+        model = json.loads(row["job"])["target"]["model_id"]
+        if model in blocked:
+            continue
+        key = f"ledger/{model}/{row['id']}.json"
         marker = f"published:{key}"  # publish_file's record of a finished upload
         if not state.metadata(marker):
             job = EvaluationJob.model_validate_json(row["job"])
@@ -69,9 +75,12 @@ def publish_ledger(state: State, store: ArtifactStore, now: float) -> None:
             )
             publish_file(state, store, key, record.model_dump_json().encode(), now)
             if not state.metadata(marker):
-                break  # The index lists only an unbroken prefix, so readers never see a gap.
-        listed.append(row["id"])
-    publish_file(state, store, INDEX, json.dumps(listed).encode(), now)
+                # Each index lists only an unbroken prefix, so readers never see a gap.
+                blocked.add(model)
+                continue
+        listed.setdefault(model, []).append(row["id"])
+    for model, ids in listed.items():
+        publish_file(state, store, f"ledger/{model}/index.json", json.dumps(ids).encode(), now)
 
 
 def replay(
@@ -138,23 +147,28 @@ def run_light(
     block_hash = functools.cache(chain.block_hash)
     while True:
         try:
-            ids = json.loads(fetch(INDEX))
-            if not isinstance(ids, list) or not all(
-                isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i) for i in ids
-            ):
-                raise ValueError("ledger index is not a list of job IDs")
-            for job_id in ids:
-                if job_id not in records:
-                    record = LedgerRecord.model_validate_json(fetch(f"ledger/{job_id}.json"))
-                    if record.job.job_id != job_id:
-                        raise ValueError(f"ledger/{job_id}.json holds another job")
-                    records[job_id] = record
-            awards = replay([records[i] for i in ids], targets, block_hash)
+            ordered = []
+            # Retired models are never read, so their old records cannot stop the weights.
+            for model in dict.fromkeys(t.model_id for t in targets):
+                ids = json.loads(fetch(f"ledger/{model}/index.json"))
+                if not isinstance(ids, list) or not all(
+                    isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i) for i in ids
+                ):
+                    raise ValueError(f"ledger/{model}/index.json is not a list of job IDs")
+                for job_id in ids:
+                    if job_id not in records:
+                        key = f"ledger/{model}/{job_id}.json"
+                        record = LedgerRecord.model_validate_json(fetch(key))
+                        if (record.job.job_id, record.job.target.model_id) != (job_id, model):
+                            raise ValueError(f"{key} holds another job")
+                        records[job_id] = record
+                    ordered.append(records[job_id])
+            awards = replay(ordered, targets, block_hash)
             weights = emission_weights(
                 awards, targets, chain.current_owners(), time.time(), BURN_UID
             )
             chain.publish(weights)
-            log.info("light_weights_set evaluations=%s weights=%s", len(ids), weights)
+            log.info("light_weights_set evaluations=%s weights=%s", len(ordered), weights)
         except Exception as exc:
             log.error("light_weights_retry error=%s %s", type(exc).__name__, exc)
         if stop.wait(PUBLISH_SECONDS):

@@ -17,6 +17,8 @@ With `s3://prexon-public` and the public base
 | `dashboard/index.json` | Every model the subnet has run, active first, with its summary |
 | `dashboard/models/{id}.json` | One model's queue and every evaluated submission |
 | `winners/{digest}.tar.gz` | Released winner packages |
+| `ledger/{model_id}/index.json` | One model's decided evaluations, by job ID in decision order |
+| `ledger/{model_id}/{job_id}.json` | One decided evaluation: the job without its download links, every measurement, and the decision |
 
 A file is uploaded when what it shows changes. `snapshot.json` and `index.json`
 also carry `updated_at` (epoch UTC seconds) and `finalized_block`, and are
@@ -29,11 +31,13 @@ The website reads the `dashboard/` folder through its `PREXON_DATA_URL` setting.
 With a local public root (for example `runtime/public/artifacts`) the same files
 are written under that directory, and packages have no public address.
 
-Only crowned heads have a public checkpoint and detailed measurements. For every
-queued or evaluated submission the model history shows the miner (hotkey and
-UID), the submission time and, once evaluated, the result and measured speedup.
-Checkpoints of pending and losing heads, loss reasons, rejected submissions, and
-similarity evidence stay private. Historical winner downloads stay available
+Only crowned heads have a public checkpoint. For every queued or evaluated
+submission the model history shows the miner (hotkey and UID), the submission
+time and, once evaluated, the result and measured speedup. Every decided
+evaluation, losses included, is in `ledger/` with its measurements and decision,
+so [light validators](validator.md#light-validators) can recompute the weights.
+Checkpoints of pending and losing heads, rejected submissions, and similarity
+evidence stay private. Historical winner downloads stay available
 after a winner drops out of the reward split.
 
 ### Snapshot
