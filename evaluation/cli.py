@@ -17,7 +17,7 @@ from evaluation.config import (
     SESSION_MAX_COST,
     SESSION_SECONDS,
 )
-from evaluation.runner import EvaluationRun, LocalEvaluationReport, evaluate
+from evaluation.runner import EvaluationRun, LocalEvaluationReport, evaluate, sized
 from shared.datasets import RoundPlan
 from shared.targets import find_competition
 
@@ -109,7 +109,8 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         evaluation = None
         if not args.cleanup_only:
             evaluation = EvaluationRun(
-                target=find_competition(args.competition),
+                target=sized(find_competition(args.competition), args.size),
+                size=args.size,
                 draft_head=args.head.resolve(),
                 public_head=args.public_head.resolve() if args.public_head else None,
                 incumbent_head=args.incumbent_head.resolve() if args.incumbent_head else None,
@@ -167,11 +168,28 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
                 output = Path(json.loads(pending[0].read_bytes())["output"])
             else:
                 output = EVALUATIONS_DIR / evaluation.mode / f"{uuid.uuid4().hex}.json"
-            report = execute(evaluation, output, api_key)
+            report = execute(evaluation, output, api_key).model_copy(
+                update={"size": evaluation.size}
+            )
             write_json(output, report.model_dump(mode="json"))
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
-    print(f"Development evaluation ({report.mode}): {report.assessment}")
+    print(f"Development evaluation ({report.mode}, {report.size}): {report.assessment}")
+    if report.size == "smoke":
+        print("Smoke run: one small pass, so the numbers have no confidence range or verdict.")
+    if report.mode == "compare":
+        for name, mine in report.head_metrics.items():
+            theirs = report.incumbent_metrics[name].throughput_tps
+            print(
+                f"{name}: yours {mine.throughput_tps:.3f} tokens/s, winner {theirs:.3f} "
+                f"tokens/s ({mine.throughput_tps / theirs:.3f}x)"
+            )
+        if report.score is not None:
+            print(
+                f"Your head / winner: {report.score:.3f}x; lower bound {report.lower_gain:.3f}x; "
+                f"the validator needs more than {report.required_score:.3f}x on both "
+                "(an estimate: it also measures target-only, the public reference and drift)"
+            )
     for name, metrics in report.head_metrics.items():
         acceptance = (
             f"{metrics.acceptance_rate:.1%}"
@@ -188,7 +206,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
             f"p95 {metrics.p95_latency_seconds:.3f}s; "
             f"acceptance {acceptance}; acceptance length {length}"
         )
-    if report.score is not None:
+    if report.score is not None and report.mode == "full":
         print(
             f"Target-only speedup: {report.score:.3f}x; "
             f"available threshold: {report.threshold:.3f}x"
@@ -220,16 +238,26 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["head", "full"],
+        choices=["head", "full", "compare"],
         default="head",
         help="head: serving with the head only; full: also the target alone and the "
-        "references given, with speedups and a score preview (default: head)",
+        "references given, with speedups and a score preview; compare: your head against "
+        "the winner head only (default: head)",
+    )
+    parser.add_argument(
+        "--size",
+        choices=["full", "light", "smoke"],
+        default="full",
+        help="full: the validator's workloads; light: a quarter of the requests at the same "
+        "concurrency; smoke: one wave and one repeat, numbers only (default: full)",
     )
     parser.add_argument(
         "--public-head", type=Path, help="Full mode: the public reference to compare against"
     )
     parser.add_argument(
-        "--incumbent-head", type=Path, help="Full mode: the current winner to compare against"
+        "--incumbent-head",
+        type=Path,
+        help="Full and compare modes: the current winner to compare against",
     )
     parser.add_argument(
         "--backend",

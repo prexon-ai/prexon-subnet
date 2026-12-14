@@ -173,3 +173,35 @@ def test_cli_writes_inconclusive_report_and_returns_nonzero_on_runtime_failure(
     report = json.loads(next((tmp_path / "reports/head").glob("*.json")).read_bytes())
     assert report["score"] is None and report["status"] == "inconclusive"
     assert report["decision"] is None
+
+
+def test_cli_compares_your_head_with_the_winner_head(tmp_path, monkeypatch, capsys, pod):
+    from tests.factories import make_checkpoint
+
+    head, snapshot, calls = pod
+    winner = make_checkpoint(tmp_path / "winner")
+    argv = evaluate_argv(head, "--mode", "compare", "--target-path", str(snapshot))
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit):
+        main()
+    assert "--incumbent-head" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", [*argv, "--incumbent-head", str(winner)])
+    main()
+    out = capsys.readouterr().out
+    data = json.loads(next((tmp_path / "reports/compare").glob("*.json")).read_bytes())
+    assert data["mode"] == "compare" and data["assessment"] == "passes_local_checks"
+    assert set(data["checkpoints"]) == {"candidate", "incumbent"}
+    assert "low: yours 20.000 tokens/s, winner 19.000 tokens/s (1.053x)" in out
+    assert "Your head / winner: 1.053x" in out and "needs more than 1.015x" in out
+
+
+@pytest.mark.parametrize("size", ["light", "smoke"])
+def test_cli_records_the_run_size(tmp_path, monkeypatch, capsys, pod, size):
+    head, snapshot, calls = pod
+    argv = evaluate_argv(head, "--mode", "full", "--size", size, "--target-path", str(snapshot))
+    monkeypatch.setattr(sys, "argv", argv)
+    main()
+    out = capsys.readouterr().out
+    data = json.loads(next((tmp_path / "reports/full").glob("*.json")).read_bytes())
+    assert data["size"] == size and f"(full, {size})" in out
+    assert ("Smoke run" in out) == (size == "smoke")

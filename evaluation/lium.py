@@ -80,7 +80,7 @@ def inputs(
     paths = {"candidate": checkpoint}
     if mode == "full" and public_checkpoint is not None:
         paths["public"] = public_checkpoint
-    if mode == "full" and incumbent_checkpoint is not None:
+    if mode in ("full", "compare") and incumbent_checkpoint is not None:
         paths["incumbent"] = incumbent_checkpoint
     checkpoints = {
         arm: [f.model_dump() for f in validate_checkpoint(path, target.policy.max_checkpoint_bytes)]
@@ -460,7 +460,7 @@ def evaluate_on_lium(
                     status="inconclusive",
                     mode=mode,
                     decision=None
-                    if mode == "head"
+                    if mode != "full"
                     else Decision(outcome="inconclusive", reason="incomplete_or_expired_evidence"),
                     profile_id=target.identity,
                     target_id=target.model_id,

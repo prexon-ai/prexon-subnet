@@ -53,9 +53,14 @@ Use the standalone evaluator for either miner benchmarking or subnet development
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
   --mode full --public-head /path/public-reference
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
+  --mode compare --incumbent-head /path/winner-head
 ```
 
-See [standalone evaluation](evaluation.md) for the options, head/full modes,
+Compare mode measures only your head against the current winner head, at about half the
+GPU time of full mode. Add `--size light` for a quicker, noisier screening run, or
+`--size smoke` to check that a head loads and serves. See [standalone evaluation](evaluation.md) for how to get the
+winner head, the options, head/full/compare modes,
 Lium or existing-pod backends, reports and cleanup. The implementation is in the
 root `evaluation/` package and is imported by the validator. Miner commands retain
 training/export, inspection, packaging and chain submission.

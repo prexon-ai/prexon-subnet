@@ -494,6 +494,26 @@ def test_lium_transports_head_mode_without_reference_heads(rental):
     assert calls[-1] == "delete"
 
 
+def test_lium_transports_compare_mode_with_the_winner_head(rental):
+    from tests.factories import make_checkpoint
+
+    lium, config, head, output, calls, _, remote = rental
+    result = lium.evaluate_on_lium(
+        config,
+        head,
+        output,
+        api_key="secret",
+        mode="compare",
+        incumbent_checkpoint=make_checkpoint(output.parent / "winner"),
+    )
+    assert result.mode == "compare" and result.assessment == "passes_local_checks"
+    assert result.decision is None
+    request = json.loads((remote / "input/request.json").read_bytes())
+    assert request["mode"] == "compare"
+    assert set(request["checkpoints"]) == {"candidate", "incumbent"}
+    assert calls[-1] == "delete"
+
+
 def test_missing_ssh_key_is_rejected_before_rental(rental, set_config):
     lium, config, head, output, calls, _, _ = rental
     set_config(SSH_PRIVATE_KEY=output.parent / "missing")

@@ -58,7 +58,7 @@ async def measure_configurations(
     *,
     target_path: Path | None = None,
     port: int = 30000,
-    mode: Literal["head", "full"] = "full",
+    mode: Literal["head", "full", "compare"] = "full",
     dataset_cache: Path | None = None,
     prepared_round: RoundPlan | None = None,
 ) -> BenchmarkEvidence:
@@ -83,6 +83,9 @@ async def measure_configurations(
         if mode == "head":
             if set(checkpoints) != {"candidate"} or checkpoints["candidate"] is None:
                 raise ValueError("Head mode requires exactly one candidate checkpoint")
+        elif mode == "compare":
+            if set(checkpoints) != {"candidate", "incumbent"}:
+                raise ValueError("Compare mode requires a candidate and a winner checkpoint")
         elif mode != "full" or (
             set(checkpoints) - {"target", "candidate", "public", "incumbent"}
             or checkpoints.get("target", False) is not None
@@ -139,6 +142,30 @@ async def measure_configurations(
                     for workload in measured_target.workloads:
                         measure = await engine.measure(workload, repeat, "candidate")
                         measurements.append(measure)
+            return BenchmarkEvidence(
+                status="complete",
+                measurements=tuple(measurements),
+                hardware=inventory,
+                started_at=started,
+                finished_at=time.time(),
+                timings=recorded_timings(),
+                dataset_selection=selection,
+            )
+
+        if mode == "compare":
+            # Same untimed no-head pass as full mode: kernels compile here, not in timed runs.
+            async with prepared(None, "warmup.log") as engine:
+                warmup = time.perf_counter()
+                for w in measured_target.workloads:
+                    await engine.measure(w, 0, "target")
+                timings["warmup_seconds"] = time.perf_counter() - warmup
+            for repeat in range(target.policy.repeats):
+                # Alternate who goes first, so slow drift on the pod hits both heads equally.
+                pair: list[Arm] = ["candidate", "incumbent"]
+                for arm in pair if repeat % 2 == 0 else pair[::-1]:
+                    async with prepared(checkpoints[arm], f"{repeat}-{arm}.log") as engine:
+                        for w in measured_target.workloads:
+                            measurements.append(await engine.measure(w, repeat, arm))
             return BenchmarkEvidence(
                 status="complete",
                 measurements=tuple(measurements),

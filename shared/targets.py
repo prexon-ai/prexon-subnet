@@ -136,7 +136,8 @@ class Policy(FrozenModel):
     confidence: float = Field(default=0.95, gt=0.5, lt=1)
     max_regression: float = Field(default=0.05, ge=0, lt=1)
     max_reference_drift: float = Field(default=0.05, ge=0, lt=1)
-    repeats: int = Field(default=5, ge=3, le=100)
+    # Competitions need 3 or more (load_competitions); 1 is for development smoke runs.
+    repeats: int = Field(default=5, ge=1, le=100)
     max_checkpoint_bytes: int = Field(default=4 * 1024**3, ge=1024)
     max_job_seconds: int = Field(default=7200, ge=60)
 
@@ -268,11 +269,15 @@ def merge(shared: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
 def load_competitions() -> tuple[TargetConfig, ...]:
     """Every competition in competitions/, active or not, in file name order."""
     shared = json.loads((COMPETITIONS_DIR / "shared.json").read_text())
-    return tuple(
+    competitions = tuple(
         TargetConfig.model_validate(merge(shared, json.loads(path.read_text())))
         for path in sorted(COMPETITIONS_DIR.glob("*.json"))
         if path.name != "shared.json"
     )
+    for competition in competitions:
+        if competition.policy.repeats < 3:
+            raise ValueError(f"{competition.model_id}: competitions need at least 3 repeats")
+    return competitions
 
 
 def find_competition(model_id: str) -> TargetConfig:

@@ -22,7 +22,33 @@ from shared.contracts import BenchmarkEvidence, Decision, FileDigest
 from shared.datasets import RoundPlan
 from shared.targets import Digest, FrozenModel, Positive, TargetConfig
 
-EvaluationMode = Literal["head", "full"]
+EvaluationMode = Literal["head", "full", "compare"]
+RunSize = Literal["full", "light", "smoke"]
+
+
+def sized(target: TargetConfig, size: RunSize) -> TargetConfig:
+    """A cheaper development run: fewer requests at the same concurrency, same batch shapes.
+
+    light: a quarter of the requests (at least 8 full waves), 3 repeats.
+    smoke: one wave (at least 4 requests) and 1 repeat: numbers only, no verdict.
+    """
+    if size == "full":
+        return target
+    data = target.model_dump(mode="json")
+    for w in data["workloads"]:
+        smaller = (
+            max(8 * w["concurrency"], w["requests"] // 4)
+            if size == "light"
+            else max(4, w["concurrency"])
+        )
+        w["requests"] = min(w["requests"], smaller)
+    if data.get("datasets"):
+        data["datasets"]["min_unique_prompts"] = min(
+            data["datasets"]["min_unique_prompts"], *(w["requests"] for w in data["workloads"])
+        )
+    if size == "smoke":
+        data["policy"]["repeats"] = 1
+    return TargetConfig.model_validate(data)
 
 
 class EvaluationRun(FrozenModel):
@@ -33,6 +59,7 @@ class EvaluationRun(FrozenModel):
     public_head: Path | None = None
     incumbent_head: Path | None = None
     mode: EvaluationMode = "head"
+    size: RunSize = "full"
     backend: Literal["lium", "pod"] = "lium"
     output_dir: Path
     target_path: Path | None = None
@@ -49,6 +76,10 @@ class EvaluationRun(FrozenModel):
             and not self.target_path.is_absolute()
         ):
             raise ValueError("The target path inside a Lium pod must be absolute")
+        if self.mode == "compare" and self.incumbent_head is None:
+            raise ValueError("Compare mode needs the winner head: --incumbent-head")
+        if self.mode == "compare" and self.public_head is not None:
+            raise ValueError("Compare mode does not use the public reference: drop --public-head")
         return self
 
 
@@ -66,10 +97,13 @@ class LocalEvaluationReport(BenchmarkEvidence):
     purpose: Literal["development"] = "development"
     submission_count: Literal[1] = 1
     mode: EvaluationMode = "full"
+    size: RunSize = "full"
     decision: Decision | None = Decision(
         outcome="inconclusive", reason="incomplete_or_expired_evidence"
     )
     head_metrics: dict[str, HeadMetrics] = {}
+    # Compare mode: the winner head's numbers, per workload.
+    incumbent_metrics: dict[str, HeadMetrics] = {}
     execution_id: str | None = None
     backend: Literal["pod", "lium"] = "pod"
     pod_id: str | None = None
@@ -114,8 +148,10 @@ async def evaluate(
         paths = {"target": None, **paths}
     if mode == "full" and public_checkpoint is not None:
         paths["public"] = public_checkpoint.resolve()
-    if mode == "full" and incumbent_checkpoint is not None:
+    if mode in ("full", "compare") and incumbent_checkpoint is not None:
         paths["incumbent"] = incumbent_checkpoint.resolve()
+    if mode == "compare" and "incumbent" not in paths:
+        raise ValueError("Compare mode needs the winner head")
     files = {
         arm: validate_checkpoint(path, target.policy.max_checkpoint_bytes)
         for arm, path in paths.items()
@@ -179,11 +215,15 @@ async def evaluate(
         checkpoints=files,
         notes=(
             "Local measurements and checks do not establish validator qualification or awards.",
-            (
-                "Head-only mode does not measure references or determine speedup or a winner."
-                if mode == "head"
-                else "Threshold comparisons cover only the reference heads provided to this run."
-            ),
+            {
+                "head": "Head-only mode does not measure references or determine speedup or a "
+                "winner.",
+                "full": "Threshold comparisons cover only the reference heads provided to "
+                "this run.",
+                "compare": "Compare mode measures only your head and the winner head; the "
+                "validator also measures target-only, the public reference and drift, so the "
+                "margin check is an estimate.",
+            }[mode],
         ),
     )
     return summarize_report(target, LocalEvaluationReport(**base, assessment="inconclusive"))
@@ -200,19 +240,23 @@ def summarize_report(target: TargetConfig, report: LocalEvaluationReport) -> Loc
             "required_score": None,
             "lower_gain": None,
             "head_metrics": {},
+            "incumbent_metrics": {},
         }
     )
-    if report.mode == "head":
+    if report.mode in ("head", "compare"):
         report = report.model_copy(update={"decision": None})
     if report.status == "complete":
         try:
             validate_selection(target, report.dataset_selection, seed=report.seed)
             metrics = head_metrics(target, report)
+            winner = head_metrics(target, report, "incumbent") if report.mode == "compare" else {}
         except ValueError:
             return report.model_copy(
                 update={"status": "inconclusive", "error_code": "incomplete_measurements"}
             )
-        report = report.model_copy(update={"head_metrics": metrics})
+        report = report.model_copy(update={"head_metrics": metrics, "incumbent_metrics": winner})
+    if report.mode == "compare":
+        return compare_summary(target, report)
     if report.mode == "head":
         if (
             set(report.checkpoints) != {"candidate"}
@@ -229,6 +273,8 @@ def summarize_report(target: TargetConfig, report: LocalEvaluationReport) -> Loc
         if report.status == "complete":
             return report.model_copy(update={"assessment": "head_measured"})
         return report
+    if target.policy.repeats < 2:
+        return smoke_summary(report)
     arms = ("target", *report.checkpoints)
     decision = score_benchmark(target, report, arms)
     report = report.model_copy(update={"decision": decision})
@@ -256,28 +302,79 @@ def summarize_report(target: TargetConfig, report: LocalEvaluationReport) -> Loc
     )
 
 
-def head_metrics(target: TargetConfig, report: LocalEvaluationReport) -> dict[str, HeadMetrics]:
+def compare_summary(target: TargetConfig, report: LocalEvaluationReport) -> LocalEvaluationReport:
+    """Your head against the winner head, with the validator's margin and confidence."""
+    if (
+        set(report.checkpoints) != {"candidate", "incumbent"}
+        or any(m.arm not in ("candidate", "incumbent") for m in report.measurements)
+        or report.reference_before
+        or report.reference_after
+        or report.correctness_passed
+        or report.reference_correctness_passed
+        or report.qualification_passed
+    ):
+        return report.model_copy(
+            update={"status": "inconclusive", "error_code": "invalid_compare_evidence"}
+        )
+    if target.policy.repeats < 2:
+        return smoke_summary(report)
+    if report.status != "complete":
+        return report
+    try:
+        summary = throughput_summary(
+            target, report.measurements, ("incumbent", "candidate"), baseline="incumbent"
+        )
+    except ValueError:
+        return report.model_copy(
+            update={"status": "inconclusive", "error_code": "incomplete_measurements"}
+        )
+    required = 1 + target.policy.improvement_margin
+    ratio = summary.scores["candidate"]
+    return report.model_copy(
+        update={
+            "assessment": "passes_local_checks"
+            if ratio > required and summary.lower_gain > required
+            else "fails_local_checks",
+            "score": ratio,
+            "scores": summary.scores,
+            "threshold": summary.threshold,
+            "required_score": required,
+            "lower_gain": summary.lower_gain,
+        }
+    )
+
+
+def smoke_summary(report: LocalEvaluationReport) -> LocalEvaluationReport:
+    """One pass has no confidence range: report the numbers without a verdict."""
+    return report.model_copy(
+        update={
+            "decision": None,
+            "assessment": "head_measured" if report.status == "complete" else "inconclusive",
+        }
+    )
+
+
+def head_metrics(
+    target: TargetConfig, report: LocalEvaluationReport, arm: str = "candidate"
+) -> dict[str, HeadMetrics]:
     if (
         report.hardware is None
         or not hardware_matches(target, report.hardware)
         or report.finished_at <= report.started_at
     ):
         raise ValueError("Hardware/runtime or timing mismatch")
-    rows = {(m.workload, m.repeat): m for m in report.measurements if m.arm == "candidate"}
+    rows = {(m.workload, m.repeat): m for m in report.measurements if m.arm == arm}
     expected = {
         (w.name, repeat) for w in target.workloads for repeat in range(target.policy.repeats)
     }
-    if (
-        len(rows) != sum(m.arm == "candidate" for m in report.measurements)
-        or rows.keys() != expected
-    ):
-        raise ValueError("Incomplete or duplicate candidate measurements")
+    if len(rows) != sum(m.arm == arm for m in report.measurements) or rows.keys() != expected:
+        raise ValueError(f"Incomplete or duplicate {arm} measurements")
     summaries = {}
     for workload in target.workloads:
         samples = [rows[workload.name, repeat] for repeat in range(target.policy.repeats)]
         budget = workload.requests * workload.output_tokens
         if any(m.output_tokens != budget or m.expected_tokens != budget for m in samples):
-            raise ValueError("Incomplete candidate output budget")
+            raise ValueError(f"Incomplete {arm} output budget")
         proposed = sum(m.drafted_tokens or 0 for m in samples)
         steps = sum(m.verify_steps or 0 for m in samples)
         summaries[workload.name] = HeadMetrics(

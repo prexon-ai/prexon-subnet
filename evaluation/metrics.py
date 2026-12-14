@@ -21,9 +21,12 @@ def throughput_summary(
     target: TargetConfig,
     measurements: tuple[Measurement, ...],
     arms: tuple[str, ...],
+    *,
+    baseline: str = "target",
 ) -> ThroughputSummary:
+    # Local compare mode scores the candidate against the winner head instead of target-only.
     if (
-        not {"target", "candidate"}.issubset(arms)
+        not {baseline, "candidate"}.issubset(arms)
         or len(set(arms)) != len(arms)
         or not set(arms).issubset({"target", "candidate", "public", "incumbent"})
     ):
@@ -51,8 +54,8 @@ def throughput_summary(
         ]
         for arm in arms
     }
-    baseline = mean(logs["target"])
-    scores = {arm: math.exp(mean(values) - baseline) for arm, values in logs.items()}
+    base = mean(logs[baseline])
+    scores = {arm: math.exp(mean(values) - base) for arm, values in logs.items()}
     references = [arm for arm in arms if arm != "candidate"]
     quantile = float(
         student_t.ppf(1 - (1 - target.policy.confidence) / len(references), repeats - 1)

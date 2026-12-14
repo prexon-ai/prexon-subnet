@@ -11,6 +11,8 @@ uv sync --frozen
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
   --mode full --public-head /path/public-reference
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
+  --mode compare --incumbent-head /path/winner-head
 ```
 
 `--competition` names a model in `competitions/` (`uv run prexon-miner competitions`
@@ -22,10 +24,46 @@ validator's benchmark.
 | --- | --- | --- |
 | `head` (default) | Candidate speculative configuration only | Throughput, latency, and acceptance metrics |
 | `full` | Target-only, candidate, and supplied references | Speedup, confidence, and a benchmark preview |
+| `compare` | Your head and the winner head only | Your head ÷ winner per workload and overall, with a lower bound |
 
 Head mode still needs the target LLM; it measures serving with that head rather
 than the draft network alone. Full mode measures only supplied references and
 uses no saved baseline scores. See [scoring](scoring.md) for comparison rules.
+
+Compare mode is the cheaper check of whether a head can beat the current winner: about
+half the engine starts of full mode. One engine without a head first runs every workload
+once, untimed, so kernel compiles stay out of the timed runs. Each repeat then starts a
+fresh engine per head, alternating which head goes first. The report gives your head's
+throughput divided by the winner's, its lower bound at the competition's confidence, and
+whether both exceed the validator's improvement margin. That is an estimate: the validator
+also measures target-only and the public reference and checks drift.
+
+## Run size
+
+`--size` trades accuracy for GPU time. It keeps each workload's concurrency (the same batch
+shapes) and output length, and changes only how many requests are sent and how often:
+
+| `--size` | low / medium / high requests | Repeats | Result |
+| --- | --- | --- | --- |
+| `full` (default) | 64 / 256 / 1024 | 3 | The validator's benchmark |
+| `light` | 16 / 64 / 256 (a quarter, at least 8 full waves) | 3 | Same verdicts with a wider confidence range |
+| `smoke` | 4 / 8 / 32 (one wave) | 1 | Numbers only: checks that a head loads and serves |
+
+Light runs take about half the time of full runs, but fewer prompts make them noisier, so
+a small real gain can show as not clear. Use them to screen heads, and a full run before
+deciding. Smoke runs give no confidence range and no verdict. The values in the table are
+for the Qwen4 competition; sizes scale any competition the same way.
+
+To get the current winner head, take the newest winner for the competition from the
+dashboard data and unpack its released package without the manifest:
+
+```bash
+curl -s https://s3.hippius.com/prexon-public/dashboard/snapshot.json | jq -r \
+  '[.winners[] | select(.competition_id == "RadixArk/Qwen4-35B-A3B-NVFP4")]
+   | max_by(.promoted_at) | .checkpoint_url'
+curl -fsSLo winner.tar.gz "<checkpoint_url from above>"
+mkdir winner-head && tar -xzf winner.tar.gz -C winner-head --exclude manifest.json
+```
 
 ## Options
 
@@ -33,8 +71,9 @@ uses no saved baseline scores. See [scoring](scoring.md) for comparison rules.
 | --- | --- |
 | `--competition MODEL_ID` | The benchmark: a model in `competitions/` (required) |
 | `--head PATH` | The draft model to measure: `config.json` and safetensors (required) |
-| `--mode` | `head` (default) or `full` |
-| `--public-head`, `--incumbent-head` | Full mode: the public reference and the current winner to compare against |
+| `--mode` | `head` (default), `full` or `compare` |
+| `--size` | `full` (default), `light` or `smoke`; see [run size](#run-size) |
+| `--public-head`, `--incumbent-head` | Full mode: the public reference and the current winner to compare against. Compare mode requires `--incumbent-head` and refuses `--public-head` |
 | `--backend` | `lium` (default) rents a pod; `pod` uses this GPU machine |
 | `--target-path` | A copy of the target already on the GPU machine; absolute for Lium |
 | `--seed` | Picks the round's prompts; default `42` |
@@ -89,9 +128,10 @@ CUDA runtime. Both backends validate and freeze data-only heads before use.
 
 ## Reports and recovery
 
-Completed invocations write unique reports under `output_dir/head/` or
-`output_dir/full/`. The CLI prints the report path and candidate metrics; full
-mode also prints target-only speedup. Throughput is the geometric mean over
+Completed invocations write unique reports under `output_dir/head/`,
+`output_dir/full/` or `output_dir/compare/`. The CLI prints the report path and candidate
+metrics; full mode also prints target-only speedup, and compare mode prints both heads'
+throughput per workload and your head ÷ winner. Throughput is the geometric mean over
 repeats; reported p95 is the worst repeat. Acceptance length includes the target's
 correction/bonus token. Missing engine counters are null.
 

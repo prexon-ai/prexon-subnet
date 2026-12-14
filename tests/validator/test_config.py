@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import pytest
 from dotenv import dotenv_values
 
 from validator.config import (
@@ -201,3 +202,16 @@ def test_miner_default_upload_limit_matches_the_api_limit():
     from validator.config import UPLOAD_MAX_BYTES
 
     assert MAX_UPLOAD_BYTES == UPLOAD_MAX_BYTES == 4 * 1024**3 + 2 * 1024**2
+
+
+def test_competitions_need_at_least_three_repeats(tmp_path, monkeypatch):
+    from shared.targets import load_competitions
+    from tests.factories import target
+
+    full = target().model_dump(mode="json")
+    full["policy"] = {"repeats": 2}
+    (tmp_path / "shared.json").write_text("{}")
+    (tmp_path / "a.json").write_text(json.dumps(full))
+    monkeypatch.setattr("shared.targets.COMPETITIONS_DIR", tmp_path)
+    with pytest.raises(ValueError, match="at least 3 repeats"):
+        load_competitions()
