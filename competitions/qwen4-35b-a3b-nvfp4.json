@@ -8,7 +8,7 @@
     "gpu_count": 1,
     "min_vram_gb": 90,
     "min_cpus": 12,
-    "min_ram_gb": 96,
+    "min_ram_gb": 64,
     "min_disk_gb": 150,
     "min_download_mbps": 2000,
     "max_price_per_gpu_hour": 3,
