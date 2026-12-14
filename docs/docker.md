@@ -113,24 +113,26 @@ service while preserving the prefix. The public base is
 
 ## GPU worker image
 
-Build against the exact qualified CUDA/SGLang image, repack it into one layer, and push it
-to Docker Hub:
+Build against the exact qualified CUDA/SGLang image, repack it into about 23 layers, and push
+it to Docker Hub:
 
 ```bash
 docker build -f docker/Dockerfile.worker \
   --build-arg ENGINE_IMAGE=lmsysorg/sglang:VERSION@sha256:ACTUAL_DIGEST \
   -t prexon-worker:VERSION-layers .
 docker/flatten-image.sh prexon-worker:VERSION-layers your-namespace/prexon-worker:VERSION
-docker push your-namespace/prexon-worker:VERSION
+docker push your-namespace/prexon-worker:VERSION  # re-run if cut off; pushed layers are skipped
 ```
 
 Lium machines run pods under Sysbox, which cannot start images of many layers, so Lium
 re-packs any image of 30 or more layers into one before starting it. That needs room for a
 full extra copy (twice the image plus 10 GB), and a one-GPU pod is given the machine's whole
 disk, so the pod fails to start ("not enough free disk … to prepare this image"). SGLang
-images have about 70 layers; `flatten-image.sh` makes one, keeping the image's environment,
-command, working directory and labels. The single layer is about 16 GB compressed, which
-Docker Hub accepts; GitHub's registry limits layers to 10 GB.
+images have about 70 layers. `flatten-image.sh` repacks the files into layers of about 700 MB
+compressed (`LAYER_MB`), keeping the image's environment, command, working directory, labels,
+file owners and hardlinks; the ~16 GB worker becomes about 23 layers. One 16 GB layer does not
+work either: Docker Hub cuts a single upload that long partway through, while small layers
+upload separately. It needs about 16 GB free in `TMPDIR` while it runs.
 
 Use the pushed worker's registry digest in `competitions/shared.json` and the Lium template
 (image, tag and digest).
