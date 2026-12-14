@@ -1,8 +1,6 @@
-# Testing and runtime qualification
+# Testing
 
-## CPU checks
-
-Use Python 3.12+ and the locked development dependencies:
+## Checks
 
 ```bash
 uv sync --frozen --all-extras
@@ -13,53 +11,47 @@ uv run pytest
 uv build
 ```
 
-The default pytest selection excludes `gpu` and `network` markers. Tests exercise
-real checkpoint archives, signatures, local storage, SQLite state, API routes,
-dataset plans, and controller lifecycles. External providers, chain RPCs, serving
-engines, and paid operations are replaced at their boundaries.
+The default tests run on CPU. They use real package archives, signatures, local storage,
+SQLite, API routes and prompt plans. The chain, Lium, Hugging Face and the GPU engine are
+replaced with fakes at their boundaries. CI runs the same checks.
 
-Tests follow the runtime packages under `tests/`; `tests/integration/` covers
-workflows across roles. Shared input factories live in `tests/factories.py` and
-the simulated GPU fixture in `tests/conftest.py`. Related regressions stay in
-the same module, with parameterized cases for input variations.
+Tests mirror the source folders under `tests/`. `tests/integration/` covers flows across
+roles, `tests/factories.py` builds inputs and `tests/conftest.py` has the simulated GPU
+pod. Focus tests on scoring rules, private data handling, prompt fairness, queue state
+and rental cleanup.
 
-Focus coverage on scoring rules, private artifact handling, dataset fairness,
-durable queue transitions, and worker cleanup. Skip tests that repeat library
-validation, check simple getters or argument forwarding, or mirror the
-implementation. Use representative input variations for each distinct behavior.
-
-CI also checks installed entrypoints and empty-target configuration. Docker
-configuration can be checked without starting services:
+To check the Docker setup without starting anything:
 
 ```bash
-API_CONTAINER_USER="$(id -u):$(id -g)" docker compose --env-file .env.example -f docker/compose.yaml config --quiet
+API_CONTAINER_USER="$(id -u):$(id -g)" docker compose --env-file .env.example \
+  -f docker/compose.yaml config --quiet
 ```
 
-Starting the API with `up` also needs the `runtime/intake-policy` and
-`runtime/api` directories.
+## GPU and network tests
 
-## Explicit integration checks
+These need setup and are not part of CI:
 
 ```bash
 PREXON_GPU_JOB_PATH=/absolute/path/job.json uv run pytest -m gpu
 PREXON_NETWORK_TESTS=1 uv run pytest -m network
 ```
 
-The GPU test runs a prepared worker job in an existing compatible environment.
-The network test reads Lium availability; it does not rent hardware or write the
-chain. These tests require deliberate configuration and are not part of CPU CI.
+The GPU test runs a prepared worker job on a GPU machine. The network test reads Lium's
+offers; it rents nothing and writes nothing to the chain.
 
-## Before enabling a target
+For a real run, use [`prexon-evaluate`](evaluation.md) with `--size smoke` to check that
+a head loads and serves, or `--size light` for a cheaper measurement.
 
-Qualify the exact target revision, DFlash2 export, serving engine, worker image,
-and GPU topology. Review target-preserving verification, then measure complete
-outputs, reference drift, runtime variance, memory use, and startup cost. Calibrate
-the workload mix, repeat count, confidence threshold, and improvement margin.
+## Before activating a competition
 
-A provider pilot must also verify Hippius PUT/HEAD/GET metadata and permissions,
-finalized chain replay and transactions, SSH/template startup, rental recovery,
-and termination. Keep provider-side spending limits enabled during paid checks.
+Passing tests don't qualify a model. On the competition's real hardware:
 
-Record the evidence in an operator qualification artifact as described in
-[validator operations](validator.md). A passing CPU suite or example profile is
-not evidence that a model/runtime combination is qualified.
+1. Run the exact target revision, DFlash2 head, worker image and GPU setup.
+2. Review that the engine's verification keeps the target's tokens.
+3. Measure run-to-run spread, reference drift, memory and startup time, and check the
+   workloads, rounds, confidence and margin against them.
+4. Check the live services: Hippius uploads and permissions, chain commitments and
+   weights, Lium startup, recovery and cleanup. Keep spending limits on.
+
+Then write the qualification record as in the
+[validator guide](validator.md#qualify-a-competition).

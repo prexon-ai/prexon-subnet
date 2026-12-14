@@ -1,104 +1,84 @@
 # Scoring and emissions
 
-Prexon measures **greedy decoding** with a fixed output-token budget, temperature
-zero, and EOS ignored equally for every arm. A target profile pins the target
-checkpoint, dtype, engine version, worker image digest, total GPU allocation,
-workload settings, methods, and evaluation policy. An operator qualification
-artifact is mandatory; finite output comparisons supplement review of the
-runtime's verification algorithm.
+## What is measured
 
-## Measurement
+Every head is measured serving the competition's target model with **greedy decoding**:
+temperature zero, a fixed output length, and end-of-sequence ignored, the same for every
+setup. Greedy verification keeps the target's own choice for every token, so a head
+changes speed, never output.
 
-For workload j, Q is complete output tokens divided by the independently measured
-wall time of the full closed batch. Requests run up to the configured concurrency.
-Request latency excludes client-side waiting for a free concurrency place; full batch
-throughput includes it. Warmup and model loading are excluded from steady-state Q.
-Every arm uses the same prompts, request count, and output budget. Before the opening
-target-only anchor, the first engine runs every workload once untimed: a fresh pod compiles
-kernels for each new input shape, and later engines reuse them from disk, so compiles stay
-out of timed runs.
-Dataset workloads use the [pinned general-purpose pools](datasets.md), sampled
-without replacement once per session after the submission cutoff. Every candidate
-and reference uses that session's frozen input token IDs; reports bind measurements
-to the manifest, plan and sampling seed. Missing/mismatched selection evidence is
-inconclusive. Inline text workloads remain available for development smoke tests.
-Startup/loading remain operational costs and must be included when estimating the
-cost and duration of a rental pilot. There are no guaranteed evaluation durations.
+A round runs three workloads on the same [prompts](datasets.md):
 
-Worker reports separately record head-artifact staging, target staging, engine
-startup, warmup, reference-anchor measurement, scheduled measurement, and total job
-seconds. These timings are included in sanitized dashboard reports for pilot budgeting.
+| Workload | Concurrent requests | Requests | Output tokens | Weight |
+| --- | --- | --- | --- | --- |
+| low | 1 | 64 | 256 | 20% |
+| medium | 8 | 256 | 256 | 30% |
+| high | 32 | 1024 | 256 | 50% |
 
-Each round measures target-only, candidate, and any public/incumbent references.
-Arm order is deterministically shuffled from the validator's random job identity.
-The evaluator restarts the engine for each configuration and warms it consistently.
-Persistent Hugging Face downloads and a per-rental local snapshot cache avoid
-downloading/staging the large target for every head. GPU
-weight loading still happens on engine restart. Draft-only hot swapping is not
-implemented or assumed; it requires separate runtime qualification.
+Throughput Q is the output tokens divided by the wall time of the whole workload.
+Engine start and model loading are not counted.
 
-## Score and promotion
+A session evaluates each head over 3 rounds. In each round, the target alone, the
+candidate, the public reference and the current winner (the incumbent) each get a fresh
+engine, in a shuffled order. The target alone is also measured once before and once
+after all rounds, to detect drift. Before that first measurement, the first engine runs
+every workload once untimed, so kernel compiles stay out of the timing.
 
-The score is the weighted geometric mean of candidate throughput ratios against
-target-only across workloads and rounds:
+## Score
+
+A head's score is its speedup over the target alone: the weighted geometric mean over
+workloads and rounds.
 
 ```text
-score = exp(mean_round(sum_j(weight_j * log(Q_candidate / Q_target_only))))
-threshold = max(1, score_public_reference, score_incumbent)
+score     = exp(mean over rounds of sum over workloads(weight × log(Q_head / Q_target)))
+threshold = max(1, score of the public reference, score of the incumbent)
 ```
 
-Absent public/incumbent references contribute 1. The qualifying point estimate
-must strictly exceed `(1 + improvement_margin) * threshold`. Each paired comparison
-against target-only/public/incumbent must also establish that gain with a one-sided
-Student t lower bound on per-round weighted log-throughput differences. Bonferroni
-adjustment covers the required comparisons jointly at the configured confidence.
-Rounds are the statistical units; requests within a batch are not independent
-replicates. This protocol assumes sufficiently stable round-level log differences;
-its coverage, repeat count, workload mix, and margins need pilot calibration.
+A missing reference counts as 1. A head wins when both hold:
 
-Complete output budgets, hardware/runtime matching, bounded reference
-drift, configured p95 latency SLOs, and required-cell regression checks are gates.
-Outputs are not compared: greedy verification keeps the target's choice for every token,
-and a head may differ from a qualified checkpoint schema only in weight values. Batching
-makes even the target's own output differ between runs where two tokens nearly tie, so an
-exact comparison would fail honest heads. Engine correctness is checked when a worker
-image is qualified, not in each evaluation. Infrastructure
-failures/missing evidence do not become fabricated miner losses; a submission whose
-evaluations keep ending without a verdict is set aside as stalled. The cell regression
-check compares each candidate workload's geometric throughput against the strongest
-reference on that workload. All scheduled measurements are retained.
+1. **Its score is more than 1.5% above the threshold.**
+2. **The gain is confident.** Against each of the target, the public reference and the
+   incumbent, a one-sided Student t lower bound on the per-round differences also clears
+   the 1.5% margin, at 95% confidence shared across the comparisons (Bonferroni). With 3
+   rounds, the round-to-round spread decides how much real gain is needed.
 
-SGLang counters, when provided, report strict accepted draft tokens, proposed draft
-tokens, and verification steps. Acceptance rate is accepted/proposed; average
-acceptance length is completed tokens/verification steps and **includes the
-correction/bonus token**. Missing runtime counters remain null. These diagnostics
-have no reward weight.
+It must also pass these checks:
 
-The example defaults are a 1.5% margin, 95% confidence, 5% maximum regression/drift,
-three rounds, and 20/30/50 workload weights. Calibrate them with the intended
-target, runtime, and hardware before production.
+- Every request produced its full output length.
+- The hardware and engine match the competition.
+- The target alone drifted less than 5% between the first and last measurement.
+- No workload is more than 5% slower than the strongest reference on that workload.
+
+Outputs are not compared. Batching makes even the target's own output differ between
+runs where two tokens nearly tie, so an exact comparison would fail honest heads.
+Instead, a head may differ from the qualified layout only in weight values, and the
+engine's correctness is checked when the worker image is qualified.
+
+A failed rental or missing evidence is never counted as a loss. A submission whose
+evaluations keep ending without a verdict is set aside as stalled.
+
+Reports also show acceptance rate (accepted ÷ drafted tokens) and acceptance length
+(output tokens per verification step, including the target's correction token). They
+don't affect the score.
 
 ## Emissions
 
-Each target's whole allocation goes to its most recent promoted winners, newest
-first:
+Each competition's allocation goes to its most recent winners, newest first:
 
-| Winners | Split of the target's allocation |
+| Winners | Split |
 | --- | --- |
 | 1 | 100% |
 | 2 | 70% / 30% |
 | 3 or more | 50% / 35% / 15% to the three most recent |
 
-Rewards do not expire: a winner is paid until three newer winners replace it. A
-winner whose hotkey no longer owns its UID is passed over and the next most recent
-winner moves up, so nothing is burned while a target has an eligible winner. A
-target with no eligible winner burns its own allocation. Dropping out of the split
-does not reset the incumbent. Awards aggregate across targets. Retries
-do not create duplicate awards or reset their start times. Weight publication is a
-separate retryable chain operation, not a new promotion.
+- Rewards don't expire: a winner is paid until three newer winners replace it.
+- A winner whose hotkey no longer owns its UID is skipped, and the next winner moves up.
+- A competition with no eligible winner burns its allocation.
+- Leaving the split doesn't change the incumbent: new heads must still beat the latest
+  winner.
 
-Runtime references:
+## References
 
 - [SpecForge DFlash2](https://sgl-project.github.io/SpecForge/concepts/DFlash2.html)
-- [SpecForge training/export](https://github.com/sgl-project/SpecForge/blob/main/docs/sections/basic_usage/training.md)
-- [SGLang speculative counters](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/speculative/spec_decoding_metrics.py)
+- [SpecForge training and export](https://github.com/sgl-project/SpecForge/blob/main/docs/sections/basic_usage/training.md)
+- [SGLang speculative decoding counters](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/speculative/spec_decoding_metrics.py)

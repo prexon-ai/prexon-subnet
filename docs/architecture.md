@@ -1,80 +1,66 @@
 # Architecture
 
-Prexon separates miner tooling, benchmark execution, validator authority, and
-upload authorization. Miners and validators both use the `evaluation` library;
-it depends on shared contracts and storage, not on validator or miner
-implementations.
+## Components
+
+| Component | Runs on | Does |
+| --- | --- | --- |
+| `miner/` | Miner's machines | Train, package and submit heads |
+| `evaluation/` | Anyone's machine, plus rented GPUs | Measure heads; shared by miners and the validator |
+| `validator/` | Owner: CPU server. Others: any CPU machine | Full mode decides winners; light mode re-scores them and sets weights |
+| `api/` | Owner's server | Signs upload URLs for miners |
+| `shared/` | Everywhere | Competition files, package checks, storage and chain helpers |
+| Worker image | Rented Lium GPUs | SGLang plus Prexon's evaluation code |
 
 ## Submission flow
 
-1. The miner freezes a data-only checkpoint archive and signs an upload request.
-2. The API verifies subnet membership, competition, size, freshness, replay and
-   quota limits, then returns a short-lived Hippius PUT URL.
-3. The miner uploads successfully before committing the archive hash on chain.
-4. The validator discovers the finalized commitment, downloads that hotkey's
-   staging object, verifies its hashes and qualified schema, and checks similarity
-   on CPU. Accepted bytes are copied to validator-owned canonical storage.
-5. The scheduler claims an eligible target session, freezes its evaluation inputs,
-   rents matching hardware, and processes submissions in finalized order.
-6. The controller validates worker evidence, promotes winners, publishes their
-   exact evaluated packages, and submits emission weights.
+```text
+miner ──signed request──▶ upload API ──upload URL──▶ miner ──PUT──▶ uploads bucket
+miner ──px1:<sha256>──▶ chain
+validator ◀── finalized commitments ── chain
+validator ──reads the hotkey's upload, checks it on CPU──▶ queue
+validator ──rents a GPU, sends scoped job URLs──▶ worker ──results──▶ validator
+validator ──winners, ledger, dashboard──▶ public bucket
+validator ──weights──▶ chain ◀──weights── light validators (re-scored from the ledger)
+```
 
-A storage upload does not create a queue entry. Finalized chain commitments supply
-identity and priority; only validated candidates become GPU-ready.
+1. The miner signs an upload request. The API checks the subnet, registration,
+   competition, size, freshness and its one-upload rule, then returns a short-lived URL.
+2. The miner uploads, then commits the package hash on chain.
+3. The validator finds the finalized commitment, downloads that hotkey's upload, checks
+   its hashes and head layout, and copies it to its own private storage. Only checked
+   heads join the queue.
+4. A session freezes its submissions and prompts, rents matching GPUs and evaluates
+   heads in chain order.
+5. The validator checks the worker's evidence, promotes winners, publishes their
+   packages and results, and sets weights.
 
-## Storage and authority
+## Storage
 
-| Storage | Contents | Access |
+| Store | Holds | Who can access |
 | --- | --- | --- |
-| Uploads bucket (private) | Hotkey-scoped unchecked uploads | API-issued PUT capabilities; validator reads |
-| Private bucket | Verified packages, qualification, jobs, plans, results | Validator; workers receive scoped URLs |
-| Public bucket | Verified promoted packages and the dashboard's data | Public HTTPS reads |
-| Validator SQLite | Discoveries, fingerprints, sessions, jobs, awards, releases | Controller thread only |
-| API SQLite | Upload nonce and quota state | API only |
+| Uploads bucket (private) | Miners' unchecked uploads, one key per hotkey | Write: API-issued URLs. Read: validator |
+| Private bucket | Checked packages, qualification records, jobs, results, state backups | Validator; workers get scoped URLs |
+| Public bucket | Winning packages, the ledger and the dashboard's data | Anyone |
+| Validator database (SQLite) | Submissions, sessions, jobs, awards | The validator process |
+| API database (SQLite) | Upload nonces and quotas | The API |
 
-The validator and trusted upload API share the S3 key in one host `.env` and
-their settings in `validator/config.py`. Compose limits the API's file mounts to
-`validator/config.py` and the upload policy directory, both read-only, and its own
-replay database. Public data is read from the public bucket, never from
-the validator's machine. Workers receive no wallet, rental credentials, or
-database.
+## Trust boundaries
 
-Signed object metadata binds the API-authorized competition to the archive
-manifest. A digest under a different hotkey cannot claim another miner's upload.
-Private fingerprints, losing heads' checkpoints, loss reasons and detailed losing
-measurements stay private. Public views contain released winners and, for every
-model, its queue and each evaluated submission with miner, time, result and
-speedup.
+- **Workers** get scoped URLs for one job: no wallet, no rental credentials, no database.
+- **The API** shares the S3 key and settings with the validator, but mounts only its
+  settings file, the upload policy (read-only) and its own database.
+- **Uploads** are bound to the hotkey that requested them: a digest committed by another
+  hotkey can't claim them. The competition in the signed upload must match the package.
+- **Public data** is read from the public bucket, never from the validator's machine.
+- **Private:** losing checkpoints, loss reasons and detailed losing measurements.
 
-## Scheduling and recovery
+## Reliability
 
-Each active competition in `competitions/` has its own queue, GPU requirements,
-incumbent, and emission allocation. A session starts at 10 ready submissions or
-six hours after the oldest unevaluated ready commitment. Original chain/discovery
-age survives retries. A submission whose evaluations repeatedly end without a
-verdict is set aside instead of blocking the queue, and sessions that reach no
-verdict are retried with a growing wait. One durable session claim per target
-prevents overlapping
-rentals; different targets may run concurrently.
-
-Profiles and dataset plans are immutable per job. Dataset membership freezes
-before a fresh finalized sampling cutoff and later block entropy are recorded.
-All candidates and references use the same selected token inputs. Late admissions
-wait for the next round. See [datasets](datasets.md).
-
-Background admission and publication workers perform CPU/storage work while the
-controller continues polling. They receive copied inputs and return results;
-SQLite finalization stays on the controller thread. A process lock prevents
-multiple controllers owning one state file.
-
-Rental IDs, requests, deadlines and cleanup status are persisted. Cleanup retries
-retain ownership until deletion or provider expiry is established. Promotion,
-public copying and chain weight publication are separate idempotent operations;
-retries cannot duplicate awards or change their place in the reward order.
-
-## Standalone evaluation
-
-`prexon-evaluate` measures one candidate in `head` or `full` mode on Lium or an
-existing pod. It uses the same measurement/scoring code through a separate
-execution lifecycle. Its private rental journal and reports have no authority over
-production queues, winners, or emissions. See [evaluation](evaluation.md).
+- One process lock per state file; one GPU session per competition at a time.
+- Rental requests and cleanup status are saved before money is spent, so a restart
+  resumes or cleans up instead of renting twice.
+- Promotion, publishing and setting weights are separate steps that can retry without
+  duplicating awards or changing their order.
+- The database is backed up to the private bucket and restored automatically (see the
+  [validator guide](validator.md#backups-and-recovery)).
+- `prexon-evaluate` runs keep their own journal and have no effect on the subnet.

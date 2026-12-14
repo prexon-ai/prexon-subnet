@@ -1,136 +1,126 @@
-# Miner workflow
+# Miner guide
 
-Install `uv sync --frozen --extra miner`. Training and GPU benchmarking additionally
-need a compatible CUDA environment with the selected SGLang build and
-`specforge==0.2.0`. Keep training/inference libraries in the GPU environment; they
-are deliberately absent from the CPU role dependency lock. Check official recipes
-for the chosen model and hardware rather than assuming every target is supported.
+A miner trains a DFlash2 draft head for a competition's target model, measures it, and
+submits it. A head is a `config.json` plus safetensors weights.
 
-Configure miners with command arguments. The default API base is
-`https://prexonai.com/api/v1`; submission authorization goes to
-`https://prexonai.com/api/v1/uploads`. Miners use their Bittensor wallet and do not need
-storage credentials or the validator's private benchmark profile.
-
-| Option | Purpose / default |
-| --- | --- |
-| `--api-url` | Full versioned API base; default `https://prexonai.com/api/v1` |
-| `--network` | `finney` or `test`; default `finney` |
-| `--netuid` | The Prexon subnet ID; required to submit |
-| `--wallet-name`, `--wallet-hotkey` | Both default to `default` |
-| `--wallet-path` | Default `~/.bittensor/wallets` |
-
-Common connection/wallet options work before or after the subcommand. Miner
-commands take every setting as a flag and read no `.env` (`prexon-evaluate` uses the
-Evaluation section, see [evaluation](evaluation.md)).
-
-A competition is named by its target model, and the `competitions/` folder in the
-repository holds them all (`shared.json` plus one file per competition); `git pull` before
-training or packaging so yours matches the validator's.
-`uv run prexon-miner competitions` shows each model, its revision, whether it is active
-and its share of emissions. `train` and `package` take `--competition MODEL_ID` and read
-the revision, methods and size limit from the file. An inactive competition can be trained
-and packaged ahead of time; uploads open when it is active. Supply your real `NETUID`.
-
-Adapt a complete upstream SpecForge YAML recipe with `training.strategy: dflash`
-and a draft config declaring `DFlash2DraftModel`. Include dataset identities,
-licenses, revisions, training settings, lineage, and reproducible deployment notes.
-The wrapper resolves the exact target revision, disables remote code, records the
-resolved recipe, invokes the public trainer, and exports a Hugging Face checkpoint:
+## Setup
 
 ```bash
-uv run prexon-miner train --competition Qwen/Qwen3-8B --recipe /path/recipe.yaml \
-  --run-dir /path/run --checkpoint /path/run/training/your-saved-checkpoint \
-  --output /path/exported-head
+git clone https://github.com/prexon-ai/prexon-subnet && cd prexon-subnet
+uv sync --frozen --extra miner
+uv run prexon-miner competitions
 ```
 
-The saved checkpoint path must match the upstream recipe's actual output naming.
-Training errors stop export. Inspect `training-record.json` in the run directory
-and use the resolved recipe hash in your provenance record.
+`competitions` lists each target model, its revision, whether it is active and its
+share of emissions. A competition is named by its target model ID, for example
+`RadixArk/Qwen4-35B-A3B-NVFP4`. Run `git pull` before training and before packaging, so
+your copy of `competitions/` matches the validator's.
 
-Use the standalone evaluator for either miner benchmarking or subnet development:
+Training needs a CUDA machine with the competition's SGLang build and `specforge==0.2.0`.
+They are not part of this repository's lock file; install them in your GPU environment.
+
+## What a head may change
+
+A head must match a layout the competition qualified: the same `config.json` bytes and
+the same tensor names, shapes and dtypes. Only the weight values may differ. Start from
+the public reference's `config.json`. The engine settings, such as block size 8, are set
+by the competition, not by the head.
+
+A head whose weights are identical to an earlier submission or to the public reference
+is rejected.
+
+## 1. Train
+
+Use a complete SpecForge recipe with `training.strategy: dflash` and a draft config that
+declares `DFlash2DraftModel`. The wrapper pins the target revision, disables remote code,
+runs the trainer and exports the head:
 
 ```bash
-uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head
-uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
-  --mode full --public-head /path/public-reference
-uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/exported-head \
+uv run prexon-miner train --competition RadixArk/Qwen4-35B-A3B-NVFP4 \
+  --recipe /path/recipe.yaml --run-dir /path/run \
+  --checkpoint /path/run/training/<saved-checkpoint> --output /path/head
+```
+
+`--checkpoint` must be the path the recipe actually saves to. The run directory gets a
+`training-record.json` with the resolved recipe's hash; use it in your provenance.
+
+## 2. Measure
+
+Check your head against the current winner on a rented GPU before submitting:
+
+```bash
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/head \
   --mode compare --incumbent-head /path/winner-head
 ```
 
-Compare mode measures only your head against the current winner head, at about half the
-GPU time of full mode. Add `--size light` for a quicker, noisier screening run, or
-`--size smoke` to check that a head loads and serves. See [standalone evaluation](evaluation.md) for how to get the
-winner head, the options, head/full/compare modes,
-Lium or existing-pod backends, reports and cleanup. The implementation is in the
-root `evaluation/` package and is imported by the validator. Miner commands retain
-training/export, inspection, packaging and chain submission.
+It reports your head's speed divided by the winner's, and whether it clears the
+validator's 1.5% margin. Add `--size light` for a cheaper screening run. See
+[evaluation](evaluation.md) for setup, how to download the winner head and the other
+modes.
 
-Prepare provenance using `docs/examples/provenance.json` as a field template. Replace
-all placeholders. Packaging permits only the DFlash2 config and safetensors files
-(plus an optional shard index); executable code and pickle formats are rejected.
+## 3. Package
+
+Copy [`examples/provenance.json`](examples/provenance.json) and replace every
+placeholder: data sources, licenses, training settings and lineage. Then package:
 
 ```bash
-uv run prexon-miner package --competition Qwen/Qwen3-8B --checkpoint /path/exported-head \
-  --provenance /path/provenance.json --output /path/head.tar.gz
-uv run prexon-miner submit /path/head.tar.gz --netuid "$NETUID" \
-  --wallet-name miner --wallet-hotkey default --upload-only
-uv run prexon-miner submit /path/head.tar.gz --netuid "$NETUID" \
+uv run prexon-miner package --competition RadixArk/Qwen4-35B-A3B-NVFP4 \
+  --checkpoint /path/head --provenance /path/provenance.json --output /path/head.tar.gz
+```
+
+A package may hold only the config, safetensors files and an optional shard index. Code
+and pickle files are rejected.
+
+## 4. Submit
+
+```bash
+uv run prexon-miner submit /path/head.tar.gz --netuid 137 \
   --wallet-name miner --wallet-hotkey default
 ```
 
-The submit command performs this sequence:
+**Each hotkey gets one upload.** Once a hotkey has received an upload URL, it can never
+get another, even if that upload fails. To submit again, register a new hotkey. Used
+hotkeys are listed in
+[`used-hotkeys.json`](https://s3.hippius.com/prexon-public/used-hotkeys.json).
 
-1. Copy the package to private temporary storage and validate its archive, file
-   hashes, checkpoint, target/method and configured size limit.
-2. Sign an authorization request binding your hotkey, network/netuid, the
-   competition (its model ID) and revision, exact compressed digest/size, timestamp and
-   fresh nonce. A package for an older revision is refused here, before any upload.
-3. Request a short-lived PUT capability from the API base plus `/uploads`, then
-   stream the frozen bytes directly to private Hippius staging with
-   the required `application/gzip`, exact `Content-Length` and signed
-   `x-amz-meta-prexon-competition-id` headers.
-4. After PUT succeeds, reveal `px1:<sha256>` on Bittensor with the configured wallet.
+`submit` does four things:
 
-`--upload-only` still uses your wallet to sign upload authorization, but sends no
-chain transaction. A failed or redirected PUT prevents commitment; the CLI does
-not retry a failed chain transaction automatically. The uploaded package remains
-available after a chain failure. Preserve the original package/digest for a later
-retry; submitting again requests a fresh capability and consumes another grant.
-Training can overwrite its source path after freezing without changing uploaded or
-committed bytes. Capability URLs and authorization signatures stay private.
-The package already records the model, revision and competition, so `submit` works
-without a model profile. If a profile is supplied, its target and byte limits are
-checked as well; the validator always applies its authoritative admission policy.
+1. Checks the package: archive, file hashes, checkpoint, competition and size.
+2. Signs an upload request with your hotkey. A package for an older revision of the
+   competition is refused here.
+3. Uploads the package to private storage through a short-lived URL from the API.
+4. Commits `px1:<sha256>` of the package on chain.
 
-Remote API URLs must use HTTPS. Explicit `http://localhost`, loopback IPv4 or
-loopback IPv6 URLs support local development; granted storage URLs still require
-HTTPS. Upload authorization defaults to a 900-second PUT URL, a request no older
-than 60 seconds, and four grants per hotkey per rolling hour. Keep clocks
-synchronized. **Each hotkey gets one upload:** once the API grants a hotkey an upload URL, that
-hotkey can never get another, even if the upload then fails. Register a new hotkey to
-submit again. Used hotkeys are listed publicly in
-`used-hotkeys.json` in the public bucket
-(`https://s3.hippius.com/prexon-public/used-hotkeys.json`). The API also requires a fresh validator policy, current subnet
-registration, an accepted competition, and a package within its target/global
-limits. See [upload API settings and responses](api.md#upload-api) for retryable
-failures.
+`--upload-only` stops after step 3. If the upload fails, nothing is committed. If the
+chain commit fails, the upload stays in storage, and running `submit` again is refused
+because the hotkey's upload is used. Commit the same digest with the same hotkey
+instead:
 
-For local development, pass `--api-url http://127.0.0.1:8080/api/v1`. The URL is the
-versioned base; the client adds only `/uploads`, including when the base ends in `/`.
+```bash
+uv run python -c "from shared.chain import commit_artifact, wallet; commit_artifact('PACKAGE_SHA256', network='finney', netuid=137, signer=wallet('miner', 'default', '~/.bittensor/wallets'))"
+```
 
-Uploading alone does not add a head to the ready queue. After discovering your finalized commitment,
-the validator reads only your hotkey-scoped staging key, verifies/freezes the bytes,
-and completes CPU qualification and similarity checks. Default target sessions
-become due at **at least 10 ready candidates** or **six hours after the oldest
-unevaluated ready commitment**; that age survives retries. This is a scheduling
-trigger, not a completion-time promise.
+`PACKAGE_SHA256` is the package's SHA-256 (`sha256sum head.tar.gz`).
 
-Your checkpoint and detailed measurements remain private unless your head is
-crowned and published. The public dashboard lists every queued and evaluated
-submission with its hotkey, UID and submission time, and shows the result and
-measured speedup once it has been evaluated, so you can follow your own head.
-Loss reasons are not published. The chain itself still exposes commitment
-information.
+| Option | Default |
+| --- | --- |
+| `--netuid` | Required to submit: 137 |
+| `--network` | `finney` (mainnet); `test` for testnet |
+| `--wallet-name`, `--wallet-hotkey` | `default` |
+| `--wallet-path` | `~/.bittensor/wallets` |
+| `--api-url` | `https://prexonai.com/api/v1` |
 
-The competition rewards measured improvements, not package metadata changes.
-Repackaging identical config/weights does not create another eligible claim.
+Miner commands take every setting as a flag and read no `.env`. Miners need no storage
+keys. Keep your clock synchronized: a signed request is valid for 60 seconds. See the
+[upload API](api.md#upload-api) for error responses.
+
+## After submitting
+
+The validator finds your commitment once it is finalized, downloads your upload, checks
+it on CPU and adds it to the queue. A GPU session starts when 10 heads are ready, or 6
+hours after the oldest one arrived. That is when evaluation starts, not when it ends.
+
+The [dashboard](https://dashboard.prexonai.com) lists every queued and evaluated head
+with its hotkey, UID and submission time, then its result and speedup. Your checkpoint
+and detailed measurements stay private unless your head wins, when the package is
+published. Reasons for losses are not published.
