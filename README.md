@@ -13,7 +13,8 @@ production use.
 ## How it works
 
 1. A miner packages a head, requests a signed upload URL, uploads to private
-   Hippius storage, and commits the package hash on chain.
+   Hippius storage, and commits the package hash on chain. Each hotkey submits one
+   package; another submission needs a new registered hotkey.
 2. The validator discovers finalized commitments and checks the package,
    checkpoint compatibility, and CPU similarity before queue admission.
 3. A target's GPU session starts with **10 ready submissions** or when its oldest

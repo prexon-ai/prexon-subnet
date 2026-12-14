@@ -1,7 +1,9 @@
 """Signed upload authorization uses real keys and replaces only storage boundaries."""
 
 import hashlib
+import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,12 +23,28 @@ ARTIFACT = "b" * 64
 
 
 class Presigner:
+    """S3 stand-in: records presigned URLs and keeps written objects in memory."""
+
     def __init__(self):
         self.calls = []
+        self.objects = {}
 
     def generate_presigned_url(self, operation, **kwargs):
         self.calls.append((operation, kwargs))
         return "https://s3.hippius.com/private/staging?secret=capability"
+
+    def upload_file(self, source, bucket, key, **_):
+        self.objects[key] = Path(source).read_bytes()
+
+    def head_object(self, Bucket, Key):
+        if Key not in self.objects:
+            error = RuntimeError("missing")
+            error.response = {"Error": {"Code": "404"}}
+            raise error
+
+    def get_object(self, Bucket, Key):
+        data = self.objects[Key]
+        return {"Body": io.BytesIO(data), "ContentLength": len(data)}
 
 
 def request_body(*, key=ALICE, nonce="0" * 32, **changes):
@@ -80,10 +98,11 @@ def upload_env(tmp_path, set_config):
     write_policy(policy_path)
     presigner = Presigner()
     store = ArtifactStore("s3://private-staging/prefix", s3_client=presigner)
+    public = ArtifactStore("s3://public", s3_client=presigner)
     clock = [NOW]
 
     def app():
-        service = UploadService(store=store, clock=lambda: clock[0])
+        service = UploadService(store=store, public_store=public, clock=lambda: clock[0])
         return TestClient(create_app(upload_service=service))
 
     return SimpleNamespace(
@@ -91,6 +110,7 @@ def upload_env(tmp_path, set_config):
         state_path=state_path,
         presigner=presigner,
         store=store,
+        public=public,
         clock=clock,
         app=app,
     )
@@ -229,7 +249,9 @@ def test_replay_survives_api_restart_and_is_hotkey_scoped(upload_env):
     assert len(upload_env.presigner.calls) == 2
 
 
-def test_hourly_quota_is_durable_and_recovers_after_window(upload_env):
+def test_hourly_quota_is_durable_and_recovers_after_window(upload_env, monkeypatch):
+    # The quota matters only if the used-hotkey list is lost: here no write sticks.
+    monkeypatch.setattr(upload_env.presigner, "upload_file", lambda *args, **kwargs: None)
     for nonce in range(4):
         response = upload_env.app().post(
             "/api/v1/uploads", json=request_body(nonce=f"{nonce:032x}")
@@ -272,6 +294,9 @@ def test_real_local_hippius_presign_binds_exact_size_type_and_competition(
     from api.uploads import UploadService
 
     set_config(S3_ACCESS_KEY_ID="test-access-key", S3_SECRET_ACCESS_KEY="test-secret-key")
+    # Only the presign is real here; the used-hotkey record stays off the network.
+    monkeypatch.setattr(ArtifactStore, "exists", lambda self, key: False)
+    monkeypatch.setattr(ArtifactStore, "write_bytes", lambda self, key, data, **_: None)
     service = UploadService(clock=lambda: NOW)
     client = TestClient(create_app(upload_service=service))
     response = client.post("/api/v1/uploads", json=request_body())
@@ -317,8 +342,10 @@ def test_parallel_replays_have_only_one_grant(upload_env):
     assert len(upload_env.presigner.calls) == 1
 
 
-def test_parallel_requests_cannot_exceed_hotkey_quota(upload_env):
+def test_parallel_requests_cannot_exceed_hotkey_quota(upload_env, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(upload_env.presigner, "upload_file", lambda *args, **kwargs: None)
 
     client = upload_env.app()
 
@@ -365,3 +392,48 @@ def test_upload_for_another_revision_is_refused_before_any_upload(upload_env):
     assert response.status_code == 403
     assert "revision" in response.json()["detail"]
     assert upload_env.presigner.calls == []
+
+
+def test_a_hotkey_gets_only_one_upload(upload_env):
+    client = upload_env.app()
+    assert client.post("/api/v1/uploads", json=request_body()).status_code == 200
+    for again in (request_body(nonce="1" * 32), request_body(nonce="2" * 32, artifact="c" * 64)):
+        response = client.post("/api/v1/uploads", json=again)
+        assert response.status_code == 403
+        assert "register a new hotkey" in response.json()["detail"]
+    assert len(upload_env.presigner.calls) == 1
+    assert json.loads(upload_env.public.read_bytes("used-hotkeys.json")) == [ALICE.ss58_address]
+
+
+def test_parallel_requests_for_different_packages_grant_only_one(upload_env):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = upload_env.app()
+
+    def issue(n):
+        body = request_body(nonce=f"{n:032x}", artifact=f"{n:064x}")
+        return client.post("/api/v1/uploads", json=body).status_code
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        statuses = list(executor.map(issue, range(1, 7)))
+    assert sorted(statuses) == [200, 403, 403, 403, 403, 403]
+
+
+def test_the_public_list_alone_decides_used_hotkeys(upload_env):
+    assert upload_env.app().post("/api/v1/uploads", json=request_body()).status_code == 200
+    upload_env.state_path.unlink()
+    again = upload_env.app().post("/api/v1/uploads", json=request_body(nonce="1" * 32))
+    assert again.status_code == 403
+
+
+def test_a_failed_list_write_grants_and_binds_nothing(upload_env, monkeypatch):
+    def failed(*args, **kwargs):
+        raise RuntimeError("storage down")
+
+    original = upload_env.presigner.upload_file
+    monkeypatch.setattr(upload_env.presigner, "upload_file", failed)
+    client = upload_env.app()
+    assert client.post("/api/v1/uploads", json=request_body()).status_code == 503
+    monkeypatch.setattr(upload_env.presigner, "upload_file", original)
+    other = request_body(nonce="1" * 32, artifact="c" * 64)
+    assert client.post("/api/v1/uploads", json=other).status_code == 200

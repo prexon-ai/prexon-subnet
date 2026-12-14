@@ -43,12 +43,21 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
             assert operation == "put_object"
             return "https://s3.hippius.com/staging/" + kwargs["Params"]["Key"]
 
+        def head_object(self, Bucket, Key):  # no hotkey has submitted yet
+            error = RuntimeError("missing")
+            error.response = {"Error": {"Code": "404"}}
+            raise error
+
+        def upload_file(self, source, bucket, key, **_):
+            assert key == "used-hotkeys.json"
+
     set_config(UPLOADS_ENABLED=True)
     monkeypatch.setattr("api.uploads.UPLOAD_STAGING_ROOT", "s3://staging")
     api = TestClient(
         create_app(
             upload_service=UploadService(
                 store=ArtifactStore("s3://staging", s3_client=Presigner()),
+                public_store=ArtifactStore("s3://public", s3_client=Presigner()),
                 clock=time.time,
             ),
         )

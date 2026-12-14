@@ -163,7 +163,8 @@ def submit(
                 except (httpx.HTTPError, httpx.InvalidURL):
                     # HTTP errors include request URLs; capability URLs must stay private.
                     raise RuntimeError(
-                        "Private artifact upload failed; no commitment was sent"
+                        "Private artifact upload failed; no commitment was sent. This hotkey's "
+                        "one upload is used: register a new hotkey to submit again"
                     ) from None
         if publish:
             commit_artifact(digest, network=network, netuid=netuid, signer=signer)

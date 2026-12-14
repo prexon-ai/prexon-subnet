@@ -152,7 +152,7 @@ PUT succeeds; the validator independently checks the uploaded package.
 | --- | --- |
 | 400 | Malformed authorization |
 | 401 | Invalid signature or stale/future timestamp |
-| 403 | Wrong subnet, unregistered hotkey, or closed competition |
+| 403 | Wrong subnet, unregistered hotkey, closed competition, or a hotkey that already got its one upload |
 | 409 | Nonce already used |
 | 413 | Size limit exceeded |
 | 429 | Hourly quota exceeded; includes `Retry-After` |

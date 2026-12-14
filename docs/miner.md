@@ -101,7 +101,11 @@ Remote API URLs must use HTTPS. Explicit `http://localhost`, loopback IPv4 or
 loopback IPv6 URLs support local development; granted storage URLs still require
 HTTPS. Upload authorization defaults to a 900-second PUT URL, a request no older
 than 60 seconds, and four grants per hotkey per rolling hour. Keep clocks
-synchronized. The API also requires a fresh validator policy, current subnet
+synchronized. **Each hotkey gets one upload:** once the API grants a hotkey an upload URL, that
+hotkey can never get another, even if the upload then fails. Register a new hotkey to
+submit again. Used hotkeys are listed publicly in
+`used-hotkeys.json` in the public bucket
+(`https://s3.hippius.com/prexon-public/used-hotkeys.json`). The API also requires a fresh validator policy, current subnet
 registration, an accepted competition, and a package within its target/global
 limits. See [upload API settings and responses](api.md#upload-api) for retryable
 failures.

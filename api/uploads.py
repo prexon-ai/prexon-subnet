@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from pydantic import ValidationError
 from shared.artifacts import ArtifactStore
 from shared.uploads import UploadGrant, UploadPolicy, UploadRequest, submission_key
 from validator.config import (
+    PUBLIC_ARTIFACT_ROOT,
     S3_ACCESS_KEY_ID,
     S3_SECRET_ACCESS_KEY,
     UPLOAD_MAX_BYTES,
@@ -27,15 +29,20 @@ from validator.config import (
     UPLOADS_ENABLED,
 )
 
+# Public JSON list of every hotkey that has been granted its one upload.
+USED_HOTKEYS_KEY = "used-hotkeys.json"
+
 
 class UploadService:
     def __init__(
         self,
         *,
         store: ArtifactStore | None = None,
+        public_store: ArtifactStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.store = store
+        self.public_store = public_store
         self.clock = clock
 
     @staticmethod
@@ -58,6 +65,21 @@ class UploadService:
         if not self.store.bucket:
             raise self.unavailable()
         return self.store
+
+    def _used_hotkeys(self) -> tuple[ArtifactStore, list[str]]:
+        if self.public_store is None:
+            self.public_store = ArtifactStore(
+                PUBLIC_ARTIFACT_ROOT,
+                access_key=S3_ACCESS_KEY_ID,
+                secret_key=S3_SECRET_ACCESS_KEY,
+            )
+        public = self.public_store
+        if not public.exists(USED_HOTKEYS_KEY):
+            return public, []
+        used = json.loads(public.read_bytes(USED_HOTKEYS_KEY))
+        if not isinstance(used, list) or not all(isinstance(h, str) for h in used):
+            raise ValueError("The used-hotkey list is malformed")
+        return public, used
 
     def _policy(self, now: float) -> UploadPolicy:
         try:
@@ -130,6 +152,14 @@ class UploadService:
                 (request.hotkey, request.nonce),
             ).fetchone():
                 raise HTTPException(409, "Upload nonce has already been used")
+            # One upload per hotkey, ever: another submission needs a new registered hotkey.
+            # shortcut: the transaction above serializes list rewrites on this host only; a second
+            # API host would need a shared lock.
+            public, used = self._used_hotkeys()
+            if request.hotkey in used:
+                raise HTTPException(
+                    403, "This hotkey has already submitted; register a new hotkey to submit again"
+                )
             count, oldest = connection.execute(
                 "SELECT COUNT(*), MIN(issued_at) FROM upload_requests "
                 "WHERE hotkey=? AND issued_at>?",
@@ -167,6 +197,9 @@ class UploadService:
                 expires_at=now + ttl,
                 artifact=request.artifact,
             )
+            # Listed before the grant: a failed write grants nothing and uses nothing.
+            listing = json.dumps(sorted([*used, request.hotkey]), indent=1).encode()
+            public.write_bytes(USED_HOTKEYS_KEY, listing, content_type="application/json")
             connection.execute(
                 "INSERT INTO upload_requests(hotkey, nonce, issued_at) VALUES (?, ?, ?)",
                 (request.hotkey, request.nonce, now),
