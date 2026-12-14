@@ -2,8 +2,8 @@
   "methods": [
     "dflash2"
   ],
-  "engine_version": "0.0.0.dev1+g285fab5a1",
-  "worker_image": "prexonai/prexon-worker:nightly-20261211-285fab5a@sha256:2b14733f355a083032f73630397fcbf5fa9c22d38b6b8cf94007423ea1b5926a",
+  "engine_version": "0.0.0.dev1+gf157ba0e4",
+  "worker_image": "prexonai/prexon-worker:nightly-20261213-f157ba0e-3@sha256:cb68157d2f366def270bae127c2a0796f1e8b71c38ba4e74701fa0765e53c351",
   "lium_template_id": "",
   "dtype": "bfloat16",
   "context_length": 8192,
@@ -27,7 +27,7 @@
     {
       "name": "high",
       "concurrency": 32,
-      "requests": 512,
+      "requests": 1024,
       "output_tokens": 256,
       "weight": 0.5
     }
@@ -38,7 +38,6 @@
     "max_regression": 0.05,
     "max_reference_drift": 0.05,
     "repeats": 3,
-    "warmup_requests": 2,
     "max_checkpoint_bytes": 4294967296,
     "max_job_seconds": 7200
   },

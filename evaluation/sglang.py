@@ -103,17 +103,12 @@ class SGLangClient:
             raise ValueError("Incomplete or inconsistent output token budget")
         return tuple(ids), metadata
 
-    async def warmup(self, target: TargetConfig) -> None:
-        for index in range(target.policy.warmup_requests):
-            w = target.workloads[index % len(target.workloads)]
-            await self.generate((w.input_ids or w.prompts)[0], w.output_tokens)
-
     async def measure(
         self,
         workload: Workload,
         repeat: int,
         arm: Arm,
-    ) -> tuple[Measurement, tuple[tuple[int, ...], ...]]:
+    ) -> Measurement:
         flush = await self.client.post("/flush_cache")
         flush.raise_for_status()
         semaphore = asyncio.Semaphore(workload.concurrency)
@@ -158,7 +153,7 @@ class SGLangClient:
             drafted_tokens=counter("spec_num_proposed_drafts"),
             verify_steps=steps if steps else None,
         )
-        return measurement, tuple(ids for ids, _ in results)
+        return measurement
 
 
 @asynccontextmanager

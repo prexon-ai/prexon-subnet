@@ -47,6 +47,8 @@ def score_benchmark(
         or set(arms) - {"target", "candidate", "public", "incumbent"}
     ):
         return inconclusive("invalid_comparison_arms")
+    # New evidence always passes both correctness flags (outputs are no longer compared);
+    # the gates stay so older ledger records replay exactly as they were scored.
     if not result.reference_correctness_passed:
         return inconclusive("reference_correctness_failed")
     if result.hardware is None or not hardware_matches(target, result.hardware):

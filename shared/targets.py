@@ -137,9 +137,16 @@ class Policy(FrozenModel):
     max_regression: float = Field(default=0.05, ge=0, lt=1)
     max_reference_drift: float = Field(default=0.05, ge=0, lt=1)
     repeats: int = Field(default=5, ge=3, le=100)
-    warmup_requests: int = Field(default=2, ge=1)
     max_checkpoint_bytes: int = Field(default=4 * 1024**3, ge=1024)
     max_job_seconds: int = Field(default=7200, ge=60)
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_retired(cls, data: Any) -> Any:
+        # Older job records (state database, public ledger) carry the retired per-engine warm-up.
+        if isinstance(data, dict) and "warmup_requests" in data:
+            return {k: v for k, v in data.items() if k != "warmup_requests"}
+        return data
 
 
 class PublicReference(FrozenModel):

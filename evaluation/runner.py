@@ -180,8 +180,7 @@ async def evaluate(
         notes=(
             "Local measurements and checks do not establish validator qualification or awards.",
             (
-                "Head-only mode does not measure references, compare correctness, "
-                "or determine speedup or a winner."
+                "Head-only mode does not measure references or determine speedup or a winner."
                 if mode == "head"
                 else "Threshold comparisons cover only the reference heads provided to this run."
             ),

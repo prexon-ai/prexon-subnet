@@ -19,7 +19,7 @@ production use.
 3. A target's GPU session starts with **10 ready submissions** or when its oldest
    unevaluated submission is **six hours old**. Submissions share a frozen workload.
 4. A candidate wins by beating target-only decoding, the public reference, and
-   the incumbent under correctness, reliability, and measurement gates.
+   the incumbent under reliability and measurement gates.
 5. Only winners' checkpoints are published. Every decided evaluation's results are
    public, so other validators re-score them and set weights without GPUs; every evaluated
    submission's result and speedup appear in the public model history. Each target's

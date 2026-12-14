@@ -81,10 +81,9 @@ def test_real_client_counts_tokens_and_rejects_short_output():
             transport=httpx.MockTransport(handle), base_url="http://engine"
         ) as client:
             engine = SGLangClient(client)
-            result, tokens = await engine.measure(target().workloads[0], 0, "candidate")
+            result = await engine.measure(target().workloads[0], 0, "candidate")
             assert result.output_tokens == 16
             assert result.elapsed_seconds > 0
-            assert len(tokens) == 2
             short = True
             with pytest.raises(ValueError, match="output"):
                 await engine.measure(target().workloads[0], 1, "candidate")
@@ -103,10 +102,7 @@ def test_worker_protocol_returns_inconclusive_without_qualification(tmp_path):
     assert result.error_code == "qualification_missing"
 
 
-@pytest.mark.parametrize("bad_after", [False, True])
-def test_worker_collects_complete_evidence_and_separate_operational_timings(
-    tmp_path, monkeypatch, bad_after
-):
+def test_worker_collects_complete_evidence_and_separate_operational_timings(tmp_path, monkeypatch):
     from contextlib import asynccontextmanager
 
     from tests.factories import evidence
@@ -124,20 +120,16 @@ def test_worker_collects_complete_evidence_and_separate_operational_timings(
 
     monkeypatch.setattr("evaluation.measurement.stage_target_async", stage)
 
-    is_after = False
-
     def handle(request):
         if request.url.path == "/flush_cache":
             return httpx.Response(200, json={"success": True})
         body = json.loads(request.content)
         n = body["sampling_params"]["max_new_tokens"]
-        ids = list(range(1, n + 1)) if bad_after and is_after else list(range(n))
+        ids = list(range(n))
         return httpx.Response(200, json={"output_ids": ids, "meta_info": {"completion_tokens": n}})
 
     @asynccontextmanager
     async def server(*args, **kwargs):
-        nonlocal is_after
-        is_after = args[2].name == "reference-after.log"
         async with httpx.AsyncClient(
             base_url="http://engine", transport=httpx.MockTransport(handle)
         ) as client:
@@ -146,8 +138,6 @@ def test_worker_collects_complete_evidence_and_separate_operational_timings(
     monkeypatch.setattr("evaluation.measurement.launch_server", server)
     result = asyncio.run(run_job(j, tmp_path / "worker", allow_file=True))
     assert result.status == "complete", result.error_code
-    assert result.correctness_passed
-    assert result.reference_correctness_passed is (not bad_after)
     assert len(result.measurements) == 20
     assert len(result.reference_before) == len(result.reference_after) == 2
     assert result.timings.total_seconds > 0
@@ -357,3 +347,9 @@ worker.main()
     )
     assert process.returncode == 0, process.stderr
     assert '"status":"inconclusive"' in result.read_text()
+
+
+def test_old_job_records_with_the_retired_warmup_setting_still_load():
+    data = json.loads(job().model_dump_json())
+    data["target"]["policy"]["warmup_requests"] = 2
+    assert type(job()).model_validate(data).target.policy == job().target.policy

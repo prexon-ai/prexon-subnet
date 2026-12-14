@@ -96,9 +96,6 @@ def pod(tmp_path, monkeypatch):
         calls.append((draft, log_path, kwargs))
 
         class Engine:
-            async def warmup(self, _):
-                return None
-
             async def measure(self, workload, repeat, arm):
                 speed = {"target": 10, "candidate": 20, "public": 18, "incumbent": 19}[arm]
                 budget = workload.requests * workload.output_tokens
@@ -113,7 +110,7 @@ def pod(tmp_path, monkeypatch):
                     accepted_tokens=8 if draft else None,
                     drafted_tokens=12 if draft else None,
                     verify_steps=4 if draft else None,
-                ), tuple(tuple(range(workload.output_tokens)) for _ in range(workload.requests))
+                )
 
         yield Engine()
 

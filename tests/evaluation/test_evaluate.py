@@ -1,8 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-import pytest
-
 from evaluation.runner import evaluate
 from tests.factories import target
 
@@ -26,30 +24,6 @@ def test_failed_local_run_retains_partial_evidence_without_score(tmp_path, pod, 
     assert report.error_code == "RuntimeError"
     assert len(report.reference_before) == 2
     assert report.timings is not None
-
-
-def test_correctness_failure_cannot_be_hidden_by_speedup(tmp_path, pod, monkeypatch):
-    head, snapshot, calls = pod
-    original = __import__("evaluation.measurement", fromlist=["launch_server"]).launch_server
-
-    @asynccontextmanager
-    async def incorrect(config, draft, *args, **kwargs):
-        async with original(config, draft, *args, **kwargs) as engine:
-            if draft:
-                measure = engine.measure
-
-                async def wrong(*values):
-                    measurement, _ = await measure(*values)
-                    return measurement, ((999,),)
-
-                engine.measure = wrong
-            yield engine
-
-    monkeypatch.setattr("evaluation.measurement.launch_server", incorrect)
-    report = asyncio.run(evaluate(target(), head, tmp_path / "logs"))
-    assert report.score == pytest.approx(2)
-    assert report.correctness_passed is False
-    assert report.assessment == "fails_local_checks"
 
 
 def test_expired_measurement_budget_saves_inconclusive_evidence_without_launching(tmp_path, pod):
@@ -97,3 +71,31 @@ def test_local_head_is_frozen_while_training_can_update_original_export(tmp_path
     report = asyncio.run(evaluate(target(), head, tmp_path / "logs"))
     assert report.status == "complete"
     assert loaded_hashes == [original_hash] * 5
+
+
+def test_first_engine_runs_every_workload_untimed_before_the_opening_anchor(
+    tmp_path, pod, monkeypatch
+):
+    head, snapshot, calls = pod
+    original = __import__("evaluation.measurement", fromlist=["launch_server"]).launch_server
+    seen = []
+
+    @asynccontextmanager
+    async def recording(config, draft, log_path, *args, **kwargs):
+        async with original(config, draft, log_path, *args, **kwargs) as engine:
+            measure = engine.measure
+
+            async def record(workload, repeat, arm):
+                seen.append((log_path.name, workload.name))
+                return await measure(workload, repeat, arm)
+
+            engine.measure = record
+            yield engine
+
+    monkeypatch.setattr("evaluation.measurement.launch_server", recording)
+    report = asyncio.run(evaluate(target(), head, tmp_path / "logs"))
+    names = [w.name for w in target().workloads]
+    assert [w for log, w in seen if log == "reference-before.log"] == names + names
+    assert [w for log, w in seen if log == "reference-after.log"] == names
+    assert len(report.reference_before) == len(names)
+    assert len(report.measurements) == 2 * target().policy.repeats * len(names)

@@ -101,7 +101,7 @@ Competition files accept:
      "output_tokens": 256, "weight": 0.2},
     {"name": "medium", "concurrency": 8, "requests": 256,
      "output_tokens": 256, "weight": 0.3},
-    {"name": "high", "concurrency": 32, "requests": 512,
+    {"name": "high", "concurrency": 32, "requests": 1024,
      "output_tokens": 256, "weight": 0.5}
   ]
 }

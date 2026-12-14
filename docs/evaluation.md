@@ -21,7 +21,7 @@ validator's benchmark.
 | Mode | Measurements | Result |
 | --- | --- | --- |
 | `head` (default) | Candidate speculative configuration only | Throughput, latency, and acceptance metrics |
-| `full` | Target-only, candidate, and supplied references | Correctness, speedup, confidence, and a benchmark preview |
+| `full` | Target-only, candidate, and supplied references | Speedup, confidence, and a benchmark preview |
 
 Head mode still needs the target LLM; it measures serving with that head rather
 than the draft network alone. Full mode measures only supplied references and

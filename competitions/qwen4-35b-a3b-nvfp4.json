@@ -4,12 +4,12 @@
   "active": true,
   "allocation": 100,
   "hardware": {
-    "gpu_type": "RTX PRO 6000",
+    "gpu_type": "RTX PRO 6000 Blackwell Server Edition",
     "gpu_count": 1,
     "min_vram_gb": 90,
     "min_cpus": 12,
     "min_ram_gb": 96,
-    "min_disk_gb": 200,
+    "min_disk_gb": 150,
     "min_download_mbps": 2000,
     "max_price_per_gpu_hour": 3,
     "require_nvlink": false
