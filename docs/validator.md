@@ -168,6 +168,10 @@ Each competition has one queue and one GPU session at a time. A session starts w
 heads are ready, or 6 hours after the oldest ready commitment. Different competitions can
 run at the same time.
 
+A session evaluates at most 10 heads, oldest first, one after another on one GPU; the rest
+wait for the next session. It ends, and its pod is deleted, once its heads are done. Lium
+also ends the rental after 24 hours, in case the validator is down.
+
 - An evaluation that ends without a verdict is a failed attempt. After 3, the submission
   is set aside as `stalled`. That is not a loss; it just stops blocking the queue. Jobs
   cut short by a session ending, a pod failure or a shutdown don't count. After fixing

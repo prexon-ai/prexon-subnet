@@ -34,6 +34,7 @@ from validator.config import (
     S3_SECRET_ACCESS_KEY,
     SCHEDULE_SECONDS,
     SESSION_MAX_COST,
+    SESSION_MAX_SUBMISSIONS,
     SESSION_RETRY_SECONDS,
     SESSION_SECONDS,
     UPLOAD_POLICY_PATH,
@@ -394,7 +395,7 @@ class Controller:
                 self.stop_session(session, now)
                 return
         else:
-            submission = self.state.next_submission(session["id"])
+            submission = self.state.next_submission(session["id"], limit=SESSION_MAX_SUBMISSIONS)
             if submission is None:
                 self.stop_session(session, now)
                 return

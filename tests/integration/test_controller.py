@@ -129,7 +129,7 @@ def test_result_finished_before_the_job_deadline_counts_when_collected_after_it(
     controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
     controller.tick(21600)
     j = provider.jobs[0]
-    # The two-hour job budget ends well inside the four-hour session.
+    # The two-hour job budget ends well inside the session.
     assert j.deadline == 28800
     result = evidence(j).model_copy(update={"started_at": 21601, "finished_at": 28795})
     store.write_bytes(f"jobs/{j.job_id}/result.json", result.model_dump_json().encode())

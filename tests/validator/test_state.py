@@ -229,6 +229,21 @@ def test_head_is_set_aside_after_repeated_unusable_evaluations(tmp_path):
     assert s.next_submission(session["id"])["commitment"] == second
 
 
+def test_a_session_evaluates_at_most_its_limit_and_leaves_the_rest_ready(tmp_path):
+    s = State(tmp_path / "state.sqlite")
+    t = target()
+    heads = [admit(s, t, i) for i in (1, 2, 3)]
+    session = s.claim_session(t, 21600, 21600, 10, 3600)
+    for head in heads[:2]:
+        assert s.next_submission(session["id"], limit=2)["commitment"] == head
+        j = s.create_job(session["id"], candidate_url="file:///candidate", now=21601)
+        lost = Decision(outcome="lost", reason="insufficient_confident_improvement")
+        s.complete_job(j, evidence(j), lost, 21602, max_attempts=3)
+    assert s.next_submission(session["id"], limit=2) is None
+    # The oldest two were evaluated; the third waits, untried, for the next session.
+    assert _status(s, heads[2])[0] == "ready"
+
+
 def test_timed_out_jobs_count_toward_the_limit_but_interrupted_ones_do_not(tmp_path):
     s = State(tmp_path / "state.sqlite")
     t = target()

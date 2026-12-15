@@ -526,8 +526,15 @@ class State:
                 "UPDATE sessions SET state='finished',finished_at=? WHERE id=?", (now, session_id)
             )
 
-    def next_submission(self, session_id: str) -> dict[str, Any] | None:
+    def next_submission(self, session_id: str, limit: int | None = None) -> dict[str, Any] | None:
+        """The session's next head, or None once it has started `limit` of them."""
         session = self.session(session_id)
+        if limit is not None:
+            started = self.connection.execute(
+                "SELECT COUNT(*) FROM jobs WHERE session_id=?", (session_id,)
+            ).fetchone()[0]
+            if started >= limit:
+                return None
         if session["cutoff_block"] is None:
             row = self._oldest_ready(self.profile(session["profile_id"]))
         else:

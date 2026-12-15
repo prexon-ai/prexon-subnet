@@ -34,7 +34,11 @@ POLL_SECONDS = 30
 # time, with durable first discovery as fallback; retries keep it.
 SCHEDULE_SECONDS = 21600
 EARLY_QUEUE_DEPTH = 10
-SESSION_SECONDS = 14400
+# A session evaluates at most this many heads, oldest first; the rest wait for the next.
+SESSION_MAX_SUBMISSIONS = 10
+# Lium ends the rental after this even if the validator is gone. A session normally ends
+# sooner, when its heads are done; this leaves each head its whole max_job_seconds.
+SESSION_SECONDS = 86400
 SESSION_MAX_COST = 100
 # After a session without a verdict, wait before renting again (doubles per failed
 # rental, up to one hour).

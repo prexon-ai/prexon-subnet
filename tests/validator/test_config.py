@@ -14,6 +14,9 @@ from validator.config import (
     ARTIFACT_ROOT,
     PUBLIC_ARTIFACT_BASE_URL,
     PUBLIC_ARTIFACT_ROOT,
+    SESSION_MAX_COST,
+    SESSION_MAX_SUBMISSIONS,
+    SESSION_SECONDS,
     UPLOAD_STAGING_ROOT,
 )
 
@@ -121,6 +124,20 @@ def test_committed_competitions_have_unique_models_and_active_shares_of_at_most_
     assert len(models) == len(set(models))
     # Whatever the active competitions leave of 100 is burned.
     assert sum(c.allocation for c in competitions if c.active) <= 100
+
+
+def test_a_full_session_fits_its_rental_and_the_rental_price_cap(monkeypatch):
+    from shared.targets import load_competitions
+
+    monkeypatch.setattr("shared.targets.COMPETITIONS_DIR", ROOT / "competitions")
+    hours = SESSION_SECONDS / 3600
+    for c in load_competitions():
+        # Every head of a full session gets its whole job budget before the rental ends.
+        assert SESSION_MAX_SUBMISSIONS * c.policy.max_job_seconds < SESSION_SECONDS
+        # The rental's price cap is SESSION_MAX_COST over its hours: a longer rental lowers
+        # it, and below the competition's own price no machine would match.
+        hardware = c.hardware
+        assert SESSION_MAX_COST / (hardware.gpu_count * hours) >= hardware.max_price_per_gpu_hour
 
 
 def test_the_example_competition_completes_the_shared_settings(tmp_path, monkeypatch):
