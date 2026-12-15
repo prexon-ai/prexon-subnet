@@ -72,7 +72,7 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     assert summary.id == model_slug(profile.model_id, profile.revision) == "model1-aaaaaaa"
     assert (summary.queued, summary.evaluated, summary.winners) == (2, 3, 2)
     assert summary.best_speedup == 3
-    assert summary.reward_shares == (0.7, 0.3)
+    assert summary.reward_shares == (0.5, 0.35)
     assert (summary.active_from, summary.active_to) == (100, None)
     model = models[summary.id]
     # The head on the GPU comes first, then the rest in the order they will run.
@@ -82,8 +82,8 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     ]
     assert [(s.hotkey, s.crowned, s.speedup, s.share) for s in model.submissions] == [
         ("loser", False, 2.9, 0),
-        ("next-winner", True, 3, 0.7),
-        ("winner", True, 2, 0.3),
+        ("next-winner", True, 3, 0.5),
+        ("winner", True, 2, 0.35),
     ]
     loser, newest, _ = model.submissions
     assert (loser.previous_best, loser.evaluated_at, loser.submitted_at) == (3, 207, 155)

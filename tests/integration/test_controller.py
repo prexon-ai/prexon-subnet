@@ -121,7 +121,7 @@ def test_chain_to_winner_and_recovery_is_idempotent(tmp_path):
     assert len(state.awards()) == 1
     assert len(provider.rents) == 1
     assert provider.deleted
-    assert chain.published[-1] == {1: 1.0}
+    assert chain.published[-1] == {1: 0.5, 0: 0.5}
     assert state.awards()[0].promoted_at == 21603
 
 
@@ -350,13 +350,13 @@ def test_tick_publishes_model_history_and_keeps_it_while_the_chain_is_unreachabl
     public = controller.public_store
     index = json.loads(public.read_bytes("dashboard/index.json"))
     (model,) = index["models"]
-    assert (model["winners"], model["reward_shares"], model["active_from"]) == (1, [1.0], 21600)
+    assert (model["winners"], model["reward_shares"], model["active_from"]) == (1, [0.5], 21600)
     history = json.loads(public.read_bytes(f"dashboard/models/{model['id']}.json"))
     assert [(s["hotkey"], s["crowned"], s["share"]) for s in history["submissions"]] == [
-        ("miner", True, 1.0)
+        ("miner", True, 0.5)
     ]
     snapshot = json.loads(public.read_bytes("dashboard/snapshot.json"))
-    assert [w["share"] for w in snapshot["winners"]] == [1.0]
+    assert [w["share"] for w in snapshot["winners"]] == [0.5]
 
     def offline(*args, **kwargs):
         raise TimeoutError("rpc unreachable")

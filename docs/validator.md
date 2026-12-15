@@ -92,7 +92,8 @@ Competitions are files in `competitions/`, shared with miners and the evaluator:
 
 Rules:
 
-- Allocations of active competitions add up to 100 (the config tests check this).
+- Allocations of active competitions add up to at most 100 (the config tests check this);
+  the rest is burned.
 - Never delete a file: retire a model with `"active": false`. A new revision edits the
   same file.
 - Changing `shared.json` changes every competition's benchmark, so each one needs a new

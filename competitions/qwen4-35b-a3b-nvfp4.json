@@ -2,7 +2,7 @@
   "model_id": "RadixArk/Qwen4-35B-A3B-NVFP4",
   "revision": "b5e5f103d0413640b83981af5b9cb932fd0e6d53",
   "active": true,
-  "allocation": 100,
+  "allocation": 30,
   "hardware": {
     "gpu_type": "RTX PRO 6000 Blackwell Server Edition",
     "gpu_count": 1,

@@ -60,7 +60,7 @@ def test_light_validator_sets_the_owner_weights_from_published_evaluations(tmp_p
     stop.set()
     run_light(chain, (t,), public.read_bytes, stop)
     owner = emission_weights(state.awards((t,)), (t,), owners, 21700, BURN_UID)
-    assert chain.published == [owner] == [{1: 1.0}]
+    assert chain.published == [owner] == [{1: 0.5, 0: 0.5}]
 
 
 def test_light_validator_refuses_records_its_code_would_not_decide_the_same_way(tmp_path):

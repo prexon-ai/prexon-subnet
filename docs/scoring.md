@@ -65,17 +65,22 @@ don't affect the score.
 
 ## Emissions
 
-Each competition's allocation goes to its most recent winners, newest first:
+Each competition has an allocation: its percentage of the subnet's emissions
+(`allocation` in its file; Qwen4 has 30). Its three most recent winners get fixed shares
+of it, newest first:
 
-| Winners | Split |
+| Place | Share of the allocation |
 | --- | --- |
-| 1 | 100% |
-| 2 | 70% / 30% |
-| 3 or more | 50% / 35% / 15% to the three most recent |
+| Newest winner | 50% |
+| Second | 35% |
+| Third | 15% |
+
+A place with no winner is burned, and so is any part of the 100% that active
+competitions don't claim. With one Qwen4 winner, that winner gets 30% × 50% = 15% of
+the emissions and 85% is burned.
 
 - Rewards don't expire: a winner is paid until three newer winners replace it.
 - A winner whose hotkey no longer owns its UID is skipped, and the next winner moves up.
-- A competition with no eligible winner burns its allocation.
 - Leaving the split doesn't change the incumbent: new heads must still beat the latest
   winner.
 

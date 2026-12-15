@@ -163,8 +163,8 @@ def test_only_winners_are_published(tmp_path):
     assert len(snapshot.releases) == 1
     assert {s.hotkey for s in snapshot.submissions} == {"winner"}
     assert {e.submission_id for e in snapshot.evaluations} == {winner_job.commitment.identity}
-    # Rewards do not expire: years later the only winner still holds the full share.
-    assert snapshot.winners[0].share == 1
+    # Rewards do not expire: years later the only winner still holds the first share.
+    assert snapshot.winners[0].share == 0.5
     assert b"private" not in public.read_bytes("dashboard/snapshot.json")
     assert len(list(Path(public.root).rglob("*.tar.gz"))) == 1
 
@@ -221,13 +221,13 @@ def test_public_winners_list_the_rewarded_heads_with_their_shares(tmp_path):
     owners = {1: "winner", 2: "next-winner"}
     snapshot = publish_snapshot(state, public, (profile,), owners, {}, 206, 20)
     assert [(w.hotkey, w.share) for w in snapshot.winners] == [
-        ("next-winner", 0.7),
-        ("winner", 0.3),
+        ("next-winner", 0.5),
+        ("winner", 0.35),
     ]
-    # The newest winner left the subnet, so the older one moves up to the whole allocation.
+    # The newest winner left the subnet, so the older one moves up to the first share.
     owners[2] = "someone-else"
     snapshot = publish_snapshot(state, public, (profile,), owners, {}, 207, 20)
-    assert [(w.hotkey, w.share) for w in snapshot.winners] == [("winner", 1.0)]
+    assert [(w.hotkey, w.share) for w in snapshot.winners] == [("winner", 0.5)]
 
 
 def add_next_winner(state, private, profile, first_job, tmp_path):

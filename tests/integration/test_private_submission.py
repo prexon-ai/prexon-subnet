@@ -130,7 +130,7 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
     published = public.read_bytes("dashboard/snapshot.json")
     snapshot = DashboardSnapshot.model_validate_json(published)
     winner, release = snapshot.winners[0], snapshot.releases[0]
-    assert (winner.hotkey, winner.share) == (hotkey.ss58_address, 1)
+    assert (winner.hotkey, winner.share) == (hotkey.ss58_address, 0.5)
     assert release.source_artifact == digest
     # The released package is the exact file the miner uploaded.
     assert public.read_bytes(public_release_key(digest)) == (tmp_path / "head.tar.gz").read_bytes()

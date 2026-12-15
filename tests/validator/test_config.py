@@ -110,16 +110,17 @@ def test_env_example_has_the_validator_and_evaluation_sections():
     assert example.index("# Validator") < example.index("# Evaluation")
 
 
-def test_committed_competitions_have_unique_models_and_active_shares_of_100(monkeypatch):
+def test_committed_competitions_have_unique_models_and_active_shares_of_at_most_100(
+    monkeypatch,
+):
     from shared.targets import load_competitions
 
     monkeypatch.setattr("shared.targets.COMPETITIONS_DIR", ROOT / "competitions")
     competitions = load_competitions()
     models = [c.model_id for c in competitions]
     assert len(models) == len(set(models))
-    active = [c for c in competitions if c.active]
-    if active:
-        assert sum(c.allocation for c in active) == 100
+    # Whatever the active competitions leave of 100 is burned.
+    assert sum(c.allocation for c in competitions if c.active) <= 100
 
 
 def test_the_example_competition_completes_the_shared_settings(tmp_path, monkeypatch):

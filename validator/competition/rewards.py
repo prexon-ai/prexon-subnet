@@ -6,13 +6,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from shared.contracts import Award
 from shared.targets import TargetConfig
 
-# Share of a target's allocation by winner rank, newest first. The whole
-# allocation is always paid out while the target has at least one winner.
-REWARD_SPLITS: dict[int, tuple[float, ...]] = {
-    1: (1.0,),
-    2: (0.7, 0.3),
-    3: (0.5, 0.35, 0.15),
-}
+# Share of a target's allocation by winner rank, newest first. A rank with no
+# eligible winner leaves its share unpaid, and emission_weights burns it.
+REWARD_SPLIT = (0.5, 0.35, 0.15)
 
 
 def reward_shares(
@@ -30,7 +26,7 @@ def reward_shares(
         if award.promoted_at <= now and owners.get(award.uid) == award.hotkey
     ]
     rewarded = eligible[-3:][::-1]
-    return list(zip(rewarded, REWARD_SPLITS.get(len(rewarded), ()), strict=True))
+    return list(zip(rewarded, REWARD_SPLIT, strict=False))  # fewer winners than ranks
 
 
 def emission_weights(
@@ -51,7 +47,7 @@ def emission_weights(
             share = target.allocation / 100 * fraction
             weights[award.uid] += share
             unassigned -= share
-    # Only a target with no eligible winner (or no target at all) leaves a share to burn.
+    # Unfilled winner ranks and allocation left unassigned to any target are burned.
     if unassigned > 1e-12:
         weights[burn_uid] += unassigned
     return dict(sorted(weights.items()))

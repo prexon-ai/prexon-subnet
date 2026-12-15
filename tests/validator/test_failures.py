@@ -166,7 +166,7 @@ def test_disabling_all_models_clears_previously_initialized_weights(tmp_path):
     controller.tick(21603)
     disabled = Controller((), state, store, chain, provider)
     controller.tick(21600 + PUBLISH_SECONDS + 1)
-    assert chain.published[-1] == {1: 1.0}
+    assert chain.published[-1] == {1: 0.5, 0: 0.5}
     disabled.tick(21600 + 2 * PUBLISH_SECONDS + 2)
     assert chain.published[-1] == {0: 1.0}
 

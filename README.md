@@ -32,9 +32,9 @@ reference. Each competition is a file in [`competitions/`](competitions/), and
    reference, the current winner and each new head.
 4. **Win.** A head wins if it is more than 1.5% faster than the best of those, with 95%
    confidence over 3 rounds.
-5. **Earn.** The competition's emissions go to its latest winners: 100% to one winner,
-   70/30 between two, 50/35/15 among three, newest first. With no winner yet, they are
-   burned.
+5. **Earn.** Each competition has a share of the subnet's emissions (Qwen4: 30%). Its
+   three latest winners get 50%, 35% and 15% of that share, newest first. A place with no
+   winner is burned, and so is whatever no competition claims.
 
 Winning heads are published. Every result is on the [dashboard](https://dashboard.prexonai.com).
 
