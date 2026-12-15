@@ -13,7 +13,12 @@ from shared.checkpoints import checkpoint_schema
 from shared.contracts import Commitment, Qualification, SubmissionManifest
 from tests.factories import PrunedChainNode, evidence, make_checkpoint, provenance, target
 from validator.chain import BittensorChain, ChainSnapshot
-from validator.config import MAX_EVALUATION_ATTEMPTS, SESSION_RETRY_SECONDS, SESSION_SECONDS
+from validator.config import (
+    MAX_EVALUATION_ATTEMPTS,
+    PUBLISH_SECONDS,
+    SESSION_RETRY_SECONDS,
+    SESSION_SECONDS,
+)
 from validator.controller import Controller
 from validator.state import State
 
@@ -112,7 +117,7 @@ def test_chain_to_winner_and_recovery_is_idempotent(tmp_path):
     controller.tick(21603)
     assert state.incumbent(t) == j.commitment.artifact
     assert len(state.awards()) == 1
-    controller.tick(22201)
+    controller.tick(21600 + PUBLISH_SECONDS + 1)
     assert len(state.awards()) == 1
     assert len(provider.rents) == 1
     assert provider.deleted
@@ -262,9 +267,10 @@ def test_scanning_and_weights_continue_after_a_reveal_outlives_node_history(tmp_
         BittensorChain(client=node, signer=object()),
         provider,
     )
-    live.tick(1000)
+    live.tick(PUBLISH_SECONDS)
     assert state.target_ready_count(t) == 1
-    for head, now in ((140, 2000), (180, 3000)):  # Block 99 leaves the node's 50-block history.
+    # Block 99 leaves the node's 50-block history.
+    for head, now in ((140, 2 * PUBLISH_SECONDS), (180, 3 * PUBLISH_SECONDS)):
         node.head = head
         live.tick(now)
     assert state.metadata("finalized_block") == "180"

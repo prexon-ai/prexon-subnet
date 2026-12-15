@@ -41,7 +41,8 @@ SESSION_MAX_COST = 100
 SESSION_RETRY_SECONDS = 300
 # Evaluations without a verdict before a submission is set aside as stalled (not a loss).
 MAX_EVALUATION_ATTEMPTS = 3
-PUBLISH_SECONDS = 600
+# Subnet 137 accepts one weight update per 100 blocks (~20 min); sooner attempts are refused.
+PUBLISH_SECONDS = 1500
 
 # Storage -------------------------------------------------------------------------------
 STATE_PATH = ROOT / "runtime/validator.sqlite3"

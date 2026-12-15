@@ -42,7 +42,7 @@ re-score.
 
 ### What it does
 
-Every ten minutes it downloads the decided evaluations for each active competition from
+Every 25 minutes it downloads the decided evaluations for each active competition from
 `ledger/<model ID>/` in the public bucket, re-scores each one with the same code, replays
 the winners in order, and sets weights for the current owners of the winners' UIDs.
 

@@ -6,7 +6,7 @@ from tests.factories import evidence, job, target
 from tests.integration.test_controller import setup_pipeline
 from tests.validator.test_state import admit
 from validator.competition import score_evidence
-from validator.config import SESSION_RETRY_SECONDS
+from validator.config import PUBLISH_SECONDS, SESSION_RETRY_SECONDS
 from validator.controller import Controller
 
 
@@ -165,9 +165,9 @@ def test_disabling_all_models_clears_previously_initialized_weights(tmp_path):
     store.write_bytes(f"jobs/{j.job_id}/result.json", result.model_dump_json().encode())
     controller.tick(21603)
     disabled = Controller((), state, store, chain, provider)
-    controller.tick(22201)
+    controller.tick(21600 + PUBLISH_SECONDS + 1)
     assert chain.published[-1] == {1: 1.0}
-    disabled.tick(22802)
+    disabled.tick(21600 + 2 * PUBLISH_SECONDS + 2)
     assert chain.published[-1] == {0: 1.0}
 
 
