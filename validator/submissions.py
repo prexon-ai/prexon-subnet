@@ -7,6 +7,7 @@ import hashlib
 import tarfile
 import tempfile
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +17,6 @@ from shared.contracts import Commitment, Qualification, SubmissionManifest
 from shared.targets import TargetConfig
 from shared.uploads import submission_key
 from validator.config import (
-    NETWORK,
     S3_ACCESS_KEY_ID,
     S3_SECRET_ACCESS_KEY,
     UPLOAD_MAX_BYTES,
@@ -50,6 +50,7 @@ class PreparedSubmission:
 def _candidate_source(
     store: ArtifactStore,
     commitment: Commitment,
+    competitions: Iterable[str],
     allow_canonical_snapshot: bool,
 ) -> tuple[ArtifactStore, str] | None:
     if UPLOAD_STAGING_ROOT:
@@ -61,9 +62,11 @@ def _candidate_source(
             )
         except ValueError:
             raise AdmissionPending("private_staging_unavailable") from None
-        key = submission_key(NETWORK, commitment.netuid, commitment.hotkey, commitment.artifact)
-        if staging.exists(key):
-            return staging, key
+        # The commitment doesn't name its competition: look in each active one's folder.
+        for competition in competitions:
+            key = submission_key(competition, commitment.hotkey, commitment.artifact)
+            if staging.exists(key):
+                return staging, key
         if not allow_canonical_snapshot:
             return None
     elif not allow_canonical_snapshot and store.bucket:
@@ -157,7 +160,7 @@ def prepare_commitment(
     must check again. A newly discovered commitment must prove its hotkey-scoped
     staging object even if that digest already exists in canonical storage.
     """
-    source = _candidate_source(store, commitment, allow_canonical_snapshot)
+    source = _candidate_source(store, commitment, profiles, allow_canonical_snapshot)
     if source is None:
         return None
     source_store, key = source

@@ -108,7 +108,7 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
         max_upload_bytes=4 * 1024**3 + 2 * 1024**2,
         client=httpx.Client(transport=httpx.MockTransport(transport)),
     )
-    assert staging.exists(submission_key("finney", 0, hotkey.ss58_address, digest))
+    assert staging.exists(submission_key(target.competition_id, hotkey.ss58_address, digest))
     assert not canonical.exists(f"objects/{digest}")
     controller.tick(now + 1)
     assert state.target_ready_count(target) == 1

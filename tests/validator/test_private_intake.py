@@ -96,7 +96,7 @@ def setup_intake(
         uid=1,
         artifact=sha256_file(package),
     )
-    key = submission_key("test", commitment.netuid, commitment.hotkey, commitment.artifact)
+    key = submission_key(profile.competition_id, commitment.hotkey, commitment.artifact)
     staging.write_file(key, package)
     return SimpleNamespace(
         store=store,
@@ -155,10 +155,7 @@ def test_different_approved_layout_is_not_blocked_by_public_reference(tmp_path):
     )
     intake.staging.write_file(
         submission_key(
-            "test",
-            intake.commitment.netuid,
-            intake.commitment.hotkey,
-            intake.commitment.artifact,
+            intake.profile.competition_id, intake.commitment.hotkey, intake.commitment.artifact
         ),
         intake.package,
     )
@@ -467,10 +464,7 @@ def test_sync_failures_distinguish_invalid_candidates_from_retryable_inputs(
             update={"artifact": hashlib.sha256(raw).hexdigest()}
         )
         key = submission_key(
-            "test",
-            intake.commitment.netuid,
-            intake.commitment.hotkey,
-            intake.commitment.artifact,
+            intake.profile.competition_id, intake.commitment.hotkey, intake.commitment.artifact
         )
         intake.staging.write_bytes(key, raw)
     elif failure == "storage":

@@ -1,6 +1,5 @@
 """Signed upload authorization uses real keys and replaces only storage boundaries."""
 
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -132,16 +131,15 @@ def test_upload_contract_canonical_signing_and_safe_key():
     )
     normalized = UploadRequest.model_validate({**body, "signature": "0x" + body["signature"]})
     assert normalized.signature == request.signature
-    key = submission_key("finney", 17, ALICE.ss58_address, ARTIFACT)
-    assert key == (
-        f"submissions/{hashlib.sha256(b'finney').hexdigest()[:16]}/17/"
-        f"{hashlib.sha256(ALICE.ss58_address.encode()).hexdigest()}/{ARTIFACT}"
-    )
-    assert ".." not in submission_key("../evil", 17, "../evil", ARTIFACT)
+    key = submission_key(COMPETITION, ALICE.ss58_address, ARTIFACT)
+    assert key == f"submissions/{COMPETITION}/{ALICE.ss58_address}/{ARTIFACT}"
     with pytest.raises(ValueError):
-        submission_key("finney", -1, ALICE.ss58_address, ARTIFACT)
+        submission_key(COMPETITION, "../evil", ARTIFACT)
+    for competition in ("Org/..", "../Org", "Org/Model/extra", ""):
+        with pytest.raises(ValueError):
+            submission_key(competition, ALICE.ss58_address, ARTIFACT)
     with pytest.raises(ValueError):
-        submission_key("finney", 17, ALICE.ss58_address, "../bad")
+        submission_key(COMPETITION, ALICE.ss58_address, "../bad")
 
 
 def test_signed_upload_grants_exact_scoped_put_headers(upload_env):
@@ -166,7 +164,7 @@ def test_signed_upload_grants_exact_scoped_put_headers(upload_env):
             {
                 "Params": {
                     "Bucket": "private-staging",
-                    "Key": "prefix/" + submission_key("finney", 17, ALICE.ss58_address, ARTIFACT),
+                    "Key": "prefix/" + submission_key(COMPETITION, ALICE.ss58_address, ARTIFACT),
                     "ContentType": "application/gzip",
                     "ContentLength": 4096,
                     "Metadata": {"prexon-competition-id": COMPETITION},

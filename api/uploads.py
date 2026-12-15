@@ -172,7 +172,7 @@ class UploadService:
                 )
             store = self._storage()
             key = store._key(
-                submission_key(request.network, request.netuid, request.hotkey, request.artifact)
+                submission_key(request.competition_id, request.hotkey, request.artifact)
             )
             ttl = UPLOAD_URL_TTL_SECONDS
             url = store.client.generate_presigned_url(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from urllib.parse import urlsplit
@@ -69,14 +68,14 @@ class UploadGrant(FrozenModel):
         return value
 
 
-def submission_key(network: str, netuid: int, hotkey: str, artifact: str) -> str:
+def submission_key(competition_id: str, hotkey: str, artifact: str) -> str:
     """Derive a fixed private object key without trusting miner-provided path text."""
-    if not network or not hotkey:
-        raise ValueError("Network and hotkey are required")
-    if isinstance(netuid, bool) or not isinstance(netuid, int) or netuid < 0:
-        raise ValueError("Invalid subnet identifier")
+    # A registered SS58 address, kept readable: letters and digits only, so no path tricks.
+    if not re.fullmatch(r"[A-Za-z0-9]{1,128}", hotkey):
+        raise ValueError("Invalid hotkey")
+    # A model ID such as Org/Model; every path segment starts with a letter or digit.
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]*(/[A-Za-z0-9][\w.-]*)?", competition_id):
+        raise ValueError("Invalid competition identifier")
     if not re.fullmatch(r"[0-9a-f]{64}", artifact):
         raise ValueError("Expected a SHA-256 artifact digest")
-    network_hash = hashlib.sha256(network.encode()).hexdigest()[:16]
-    hotkey_hash = hashlib.sha256(hotkey.encode()).hexdigest()
-    return f"submissions/{network_hash}/{netuid}/{hotkey_hash}/{artifact}"
+    return f"submissions/{competition_id}/{hotkey}/{artifact}"
