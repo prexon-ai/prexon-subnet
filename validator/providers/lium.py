@@ -21,19 +21,23 @@ with open('/tmp/prexon-worker/launcher.log','ab') as log:
 """
 
 
+def launch_worker(ssh_connect_cmd: str, pod_id: str, job_url: str, result_url: str) -> None:
+    """Start the worker on a rented machine over SSH; every provider's pods run it the same way."""
+    settings = worker_settings()
+    subprocess.run(
+        [
+            *ssh_arguments(ssh_connect_cmd, pod_id),
+            "/opt/prexon/.venv/bin/python -c " + shlex.quote(_LAUNCH),
+        ],
+        input=json.dumps({"job_url": job_url, "result_url": result_url, "env": settings}),
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=30,
+        check=True,
+    )
+
+
 class LiumProvider(LiumClient):
     def launch(self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str) -> None:
-        pod = self.status(pod_id)
-        settings = worker_settings()
-        subprocess.run(
-            [
-                *ssh_arguments(pod["ssh_connect_cmd"], pod_id),
-                "/opt/prexon/.venv/bin/python -c " + shlex.quote(_LAUNCH),
-            ],
-            input=json.dumps({"job_url": job_url, "result_url": result_url, "env": settings}),
-            text=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=30,
-            check=True,
-        )
+        launch_worker(self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url)

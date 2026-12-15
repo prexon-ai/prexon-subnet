@@ -58,8 +58,8 @@ winner with [`prexon-evaluate`](evaluation.md).
 ## The owner's validator
 
 The owner's validator is an always-on CPU process. It finds chain commitments, checks
-packages, rents GPUs on Lium, decides winners, publishes results to public storage and
-sets weights. The [upload API](api.md#upload-api) runs on the same machine.
+packages, rents GPUs on Vast.ai (or Lium), decides winners, publishes results to public
+storage and sets weights. The [upload API](api.md#upload-api) runs on the same machine.
 
 ### Configure
 
@@ -71,8 +71,10 @@ cp .env.example .env
 `.env` holds only secrets, in two sections:
 
 - **Validator:** network, netuid, wallet and the Hippius S3 key.
-- **Evaluation:** Lium API key and template, Hugging Face token and SSH key, for GPU
-  rentals.
+- **Evaluation:** `GPU_PROVIDER` (`vast` or `lium`, the default) and that provider's API
+  key (Lium also needs its template), Hugging Face token and SSH key, for GPU rentals.
+  Vast.ai has no rental time limit: only the validator deletes its instances, so keep it
+  running while a session is open.
 
 Every other setting is a commented value in `validator/config.py` (validator and upload
 API) or `evaluation/config.py` (rentals). `uv run pytest tests/validator/test_config.py`
@@ -169,8 +171,8 @@ heads are ready, or 6 hours after the oldest ready commitment. Different competi
 run at the same time.
 
 A session evaluates at most 10 heads, oldest first, one after another on one GPU; the rest
-wait for the next session. It ends, and its pod is deleted, once its heads are done. Lium
-also ends the rental after 24 hours, in case the validator is down.
+wait for the next session. It ends, and its pod is deleted, once its heads are done, or
+after 24 hours at the latest. Lium also enforces that limit itself; Vast.ai does not.
 
 - An evaluation that ends without a verdict is a failed attempt. After 3, the submission
   is set aside as `stalled`. That is not a loss; it just stops blocking the queue. Jobs

@@ -1,7 +1,7 @@
 """Settings for GPU evaluations: prexon-evaluate and the validator's rentals.
 
-The Evaluation section of `.env` (see `.env.example`) supplies the Lium account and the
-SSH key; validators and miners both fill it in.
+The Evaluation section of `.env` (see `.env.example`) supplies the Lium and Vast.ai
+accounts and the SSH key; validators and miners both fill it in.
 """
 
 import os
@@ -15,6 +15,9 @@ _env = {**dotenv_values(ROOT / ".env"), **os.environ}
 # .env: Evaluation section --------------------------------------------------------------
 LIUM_API_KEY = _env.get("LIUM_API_KEY") or ""
 LIUM_TEMPLATE_ID = _env.get("LIUM_TEMPLATE_ID") or ""
+# Where the validator rents GPUs: "lium" or "vast" (Vast.ai). prexon-evaluate uses Lium.
+GPU_PROVIDER = (_env.get("GPU_PROVIDER") or "lium").strip().lower()
+VAST_API_KEY = _env.get("VAST_API_KEY") or ""
 # Hugging Face token for every download (targets, datasets, tokenizers); read access is enough.
 HF_TOKEN = _env.get("HF_TOKEN") or ""
 SSH_PRIVATE_KEY = Path(_env.get("SSH_PRIVATE_KEY") or "~/.ssh/id_ed25519")
@@ -30,6 +33,7 @@ def hf_token() -> str:
 
 # Values --------------------------------------------------------------------------------
 LIUM_BASE_URL = "https://lium.io/api"
+VAST_BASE_URL = "https://console.vast.ai/api"
 # One known_hosts file per pod: a new pod on a machine:port rented before has a new host key.
 SSH_KNOWN_HOSTS_DIR = ROOT / "runtime/known-hosts"
 DATASET_CACHE = ROOT / "runtime/datasets"

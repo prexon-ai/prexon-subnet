@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from validator.admission import AdmissionService
     from validator.chain import BittensorChain
     from validator.providers.lium import LiumProvider
+    from validator.providers.vast import VastProvider
     from validator.publication import PublicationService
 
 
@@ -62,7 +63,7 @@ class Controller:
         state: State,
         store: ArtifactStore,
         chain: BittensorChain,
-        provider: LiumProvider | None,
+        provider: LiumProvider | VastProvider | None,
         *,
         admission: AdmissionService | None = None,
         publications: PublicationService | None = None,

@@ -31,8 +31,10 @@ VALIDATOR_SECTION = [
     "S3_SECRET_ACCESS_KEY",
 ]
 EVALUATION_SECTION = [
+    "GPU_PROVIDER",
     "LIUM_API_KEY",
     "LIUM_TEMPLATE_ID",
+    "VAST_API_KEY",
     "HF_TOKEN",
     "SSH_PRIVATE_KEY",
     "SSH_PUBLIC_KEY",
@@ -88,19 +90,24 @@ def test_empty_validator_section_falls_back_to_defaults():
 
 
 def test_evaluation_section_of_env_fills_the_evaluation_config():
-    names = ["LIUM_API_KEY", "LIUM_TEMPLATE_ID", "SSH_PRIVATE_KEY"]
+    names = ["GPU_PROVIDER", "LIUM_API_KEY", "LIUM_TEMPLATE_ID", "SSH_PRIVATE_KEY"]
     environment = {
+        "GPU_PROVIDER": " Vast ",
         "LIUM_API_KEY": "lium",
         "LIUM_TEMPLATE_ID": "template",
         "SSH_PRIVATE_KEY": "/keys/prexon",
     }
     assert read("evaluation.config", names, **environment) == {
+        "GPU_PROVIDER": "'vast'",
         "LIUM_API_KEY": "'lium'",
         "LIUM_TEMPLATE_ID": "'template'",
         "SSH_PRIVATE_KEY": "PosixPath('/keys/prexon')",
     }
-    defaults = read("evaluation.config", ["LIUM_API_KEY", "SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY"])
+    defaults = read(
+        "evaluation.config", ["GPU_PROVIDER", "LIUM_API_KEY", "SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY"]
+    )
     assert defaults == {
+        "GPU_PROVIDER": "'lium'",
         "LIUM_API_KEY": "''",
         "SSH_PRIVATE_KEY": "PosixPath('~/.ssh/id_ed25519')",
         "SSH_PUBLIC_KEY": "PosixPath('~/.ssh/id_ed25519.pub')",

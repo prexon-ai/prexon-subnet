@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from evaluation.config import LIUM_API_KEY
+from evaluation.config import GPU_PROVIDER, LIUM_API_KEY, VAST_API_KEY
 from shared.artifacts import ArtifactStore, extract_package
 from shared.checkpoints import sha256_file
 from shared.contracts import Qualification
@@ -188,13 +188,19 @@ def main() -> None:
                     raise ValueError("Live targets require three separate Hippius S3 stores")
                 if not PUBLIC_ARTIFACT_BASE_URL:
                     raise ValueError("Live targets require a public Hippius release base URL")
-            provider = None
+            provider: LiumProvider | VastProvider | None = None
             if targets or state.active_sessions():
                 from validator.providers.lium import LiumProvider
+                from validator.providers.vast import VastProvider
 
                 if not store.bucket:
-                    raise ValueError("Lium workers require S3-compatible artifact storage")
-                provider = LiumProvider(LIUM_API_KEY, SESSION_MAX_COST)
+                    raise ValueError("GPU workers require S3-compatible artifact storage")
+                if GPU_PROVIDER == "vast":
+                    provider = VastProvider(VAST_API_KEY, SESSION_MAX_COST)
+                elif GPU_PROVIDER == "lium":
+                    provider = LiumProvider(LIUM_API_KEY, SESSION_MAX_COST)
+                else:
+                    raise ValueError(f"GPU_PROVIDER must be lium or vast, not {GPU_PROVIDER!r}")
             admission = None if args.once else AdmissionService()
             publications = None if args.once else PublicationService()
             controller = Controller(
