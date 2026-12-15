@@ -108,7 +108,7 @@ uv run python -c "from shared.chain import commit_artifact, wallet; commit_artif
 | `--network` | `finney` (mainnet); `test` for testnet |
 | `--wallet-name`, `--wallet-hotkey` | `default` |
 | `--wallet-path` | `~/.bittensor/wallets` |
-| `--api-url` | `https://prexonai.com/api/v1` |
+| `--api-url` | `https://api.prexonai.com/v1` |
 
 Miner commands take every setting as a flag and read no `.env`. Miners need no storage
 keys. Keep your clock synchronized: a signed request is valid for 60 seconds. See the

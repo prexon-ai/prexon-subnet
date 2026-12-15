@@ -38,9 +38,9 @@ split.
 
 ## Upload API
 
-Base URL: **`https://prexonai.com/api/v1`**. Its one endpoint, `POST /uploads`, checks a
+Base URL: **`https://api.prexonai.com/v1`**. Its one endpoint, `POST /uploads`, checks a
 miner's signed request and returns a short-lived URL to upload one package to private
-storage. Interactive docs are at `/api/docs`; `GET /api/health` checks that it is up.
+storage. Interactive docs are at `/docs`; `GET /health` checks that it is up.
 
 `prexon-miner submit` does all of this for you. The details below are for other clients.
 

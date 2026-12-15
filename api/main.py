@@ -14,13 +14,13 @@ def create_app(*, upload_service: UploadService | None = None) -> FastAPI:
     app = FastAPI(
         title="Prexon upload API",
         version="0.1.0",
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
-        openapi_url="/api/openapi.json",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
     )
-    app.include_router(upload_routes(upload_service or UploadService()), prefix="/api")
+    app.include_router(upload_routes(upload_service or UploadService()))
 
-    @app.get("/api/health")
+    @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 

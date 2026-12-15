@@ -43,8 +43,8 @@ The container receives only the two S3 keys from `.env`. It never sees the valid
 database, wallet or SSH keys. Mount the policy as a folder, not a file: the validator
 replaces the file, and a file mount would keep showing the old one.
 
-The API listens on `127.0.0.1:8080`. Serve it over HTTPS at `https://prexonai.com/api/`,
-keeping the `/api` prefix when forwarding.
+The API listens on `127.0.0.1:8080`. Serve it over HTTPS at `https://api.prexonai.com/`,
+forwarding paths unchanged.
 
 ## Storage and public routing
 

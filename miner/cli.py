@@ -11,7 +11,7 @@ from shared.targets import find_competition, load_competitions
 # Defaults of the connection and wallet flags. These flags may come before or after the
 # command, so their defaults are filled in after parsing.
 DEFAULTS = {
-    "api_url": "https://prexonai.com/api/v1",
+    "api_url": "https://api.prexonai.com/v1",
     "network": "finney",
     "netuid": 137,
     "wallet_name": "default",

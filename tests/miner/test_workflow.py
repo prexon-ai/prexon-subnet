@@ -160,7 +160,7 @@ def test_miner_takes_everything_from_flags_never_env(tmp_path, monkeypatch, caps
     assert calls[1][1] == {
         "netuid": 17,
         "network": "finney",
-        "api_url": "https://prexonai.com/api/v1",
+        "api_url": "https://api.prexonai.com/v1",
         "wallet_name": "default",
         "wallet_hotkey": "default",
         "wallet_path": "~/.bittensor/wallets",

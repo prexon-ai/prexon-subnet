@@ -100,7 +100,7 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
         tmp_path / "head.tar.gz",
         netuid=0,
         network="finney",
-        api_url="https://prexonai.com/api/v1",
+        api_url="https://api.prexonai.com/v1",
         wallet_name="miner",
         wallet_hotkey="default",
         wallet_path="~/.bittensor/wallets",
