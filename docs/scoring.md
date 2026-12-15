@@ -21,8 +21,10 @@ Engine start and model loading are not counted.
 A session evaluates each head over 3 rounds. In each round, the target alone, the
 candidate, the public reference and the current winner (the incumbent) each get a fresh
 engine, in a shuffled order. The target alone is also measured once before and once
-after all rounds, to detect drift. Before that first measurement, the first engine runs
-every workload once untimed, so kernel compiles stay out of the timing.
+after all rounds, to detect drift. Kernel compiles stay out of the timing: before its
+first measurement, the first engine runs every workload once untimed, and before the
+rounds, one engine per head architecture does the same. A timed run that still compiles a
+kernel is run again once; if it compiles again, the session is inconclusive.
 
 ## Score
 

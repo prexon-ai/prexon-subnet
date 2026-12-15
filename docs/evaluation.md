@@ -24,8 +24,9 @@ prompts all come from there, so you measure on the validator's benchmark.
 | `full` | Target alone, your head, and the references you supply (`--public-head`, `--incumbent-head`) | Speedup over the target, and a preview of the validator's verdict |
 
 **Compare** is the quickest way to know whether a head can win. It uses about half the
-engine starts of full mode. First an engine with no head runs every workload once,
-untimed, so kernel compiles stay out of the timing. Then each round starts a fresh engine
+engine starts of full mode. First an engine with your head runs every workload once,
+untimed, so kernel compiles stay out of the timing; the winner head gets its own warm-up
+engine if its architecture differs. Then each round starts a fresh engine
 per head, alternating which head goes first. Its verdict is an estimate: the validator
 also measures the target alone and the public reference.
 

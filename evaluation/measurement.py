@@ -21,7 +21,17 @@ from evaluation.sglang import Arm, SGLangClient, launch_server
 from evaluation.telemetry import recording
 from shared.contracts import BenchmarkEvidence, ExecutionTimings, HardwareEvidence, Measurement
 from shared.datasets import DatasetEvidence, RoundPlan
-from shared.targets import TargetConfig
+from shared.targets import TargetConfig, Workload
+
+
+class KernelsStillCompiling(RuntimeError):
+    """A timed pass compiled kernels again after its rerun, so no clean timing exists."""
+
+
+def kernel_files() -> set[str]:
+    """Files under ~/.cache: SGLang keeps Triton, FlashInfer, TileLang and CUDA kernel caches in
+    ~/.cache/sglang, and tvm-ffi builds in ~/.cache/tvm-ffi. A new file means a compile."""
+    return {os.path.join(d, f) for d, _, files in os.walk(Path.home() / ".cache") for f in files}
 
 
 def hardware_evidence(tensor_parallel_size: int) -> HardwareEvidence:
@@ -137,12 +147,37 @@ async def measure_configurations(
                 )
                 yield engine
 
+        async def timed(engine: SGLangClient, w: Workload, repeat: int, arm: Arm) -> Measurement:
+            # A kernel compiled mid-pass stalls the engine for seconds; the rerun finds it cached.
+            for _ in range(2):
+                cached = kernel_files()
+                measurement = await engine.measure(w, repeat, arm)
+                if kernel_files() <= cached:
+                    return measurement
+                with (log_dir / "compile-retries.log").open("a") as log:
+                    log.write(f"{repeat}-{arm} {w.name}: kernels compiled during the timed pass\n")
+            raise KernelsStillCompiling(f"{repeat}-{arm} {w.name}")
+
+        async def warm_heads() -> None:
+            # Head engines compile their own kernels: warm one engine per head architecture.
+            started = time.perf_counter()
+            heads: dict[bytes, Arm] = {}
+            for arm, path in checkpoints.items():
+                if path is not None:
+                    heads.setdefault((path / "config.json").read_bytes(), arm)
+            for arm in heads.values():
+                async with prepared(checkpoints[arm], f"warmup-{arm}.log") as engine:
+                    for w in measured_target.workloads:
+                        await engine.measure(w, 0, arm)
+            timings["warmup_seconds"] = (
+                timings.get("warmup_seconds", 0) + time.perf_counter() - started
+            )
+
         if mode == "head":
             async with prepared(checkpoints["candidate"], "candidate.log") as engine:
                 for repeat in range(target.policy.repeats):
                     for workload in measured_target.workloads:
-                        measure = await engine.measure(workload, repeat, "candidate")
-                        measurements.append(measure)
+                        measurements.append(await timed(engine, workload, repeat, "candidate"))
             return BenchmarkEvidence(
                 status="complete",
                 measurements=tuple(measurements),
@@ -154,19 +189,14 @@ async def measure_configurations(
             )
 
         if mode == "compare":
-            # Same untimed no-head pass as full mode: kernels compile here, not in timed runs.
-            async with prepared(None, "warmup.log") as engine:
-                warmup = time.perf_counter()
-                for w in measured_target.workloads:
-                    await engine.measure(w, 0, "target")
-                timings["warmup_seconds"] = time.perf_counter() - warmup
+            await warm_heads()
             for repeat in range(target.policy.repeats):
                 # Alternate who goes first, so slow drift on the pod hits both heads equally.
                 pair: list[Arm] = ["candidate", "incumbent"]
                 for arm in pair if repeat % 2 == 0 else pair[::-1]:
                     async with prepared(checkpoints[arm], f"{repeat}-{arm}.log") as engine:
                         for w in measured_target.workloads:
-                            measurements.append(await engine.measure(w, repeat, arm))
+                            measurements.append(await timed(engine, w, repeat, arm))
             return BenchmarkEvidence(
                 status="complete",
                 measurements=tuple(measurements),
@@ -178,18 +208,19 @@ async def measure_configurations(
             )
 
         async with prepared(None, "reference-before.log") as engine:
-            # One untimed pass: the first engine on a pod compiles kernels for each new input
-            # shape; later engines reuse them from disk, so this keeps compiles out of timing.
+            # One untimed pass compiles the no-head kernels for each new input shape; later
+            # engines reuse them from disk, so this keeps compiles out of timing.
             warmup = time.perf_counter()
             for w in measured_target.workloads:
                 await engine.measure(w, 0, "target")
             timings["warmup_seconds"] = time.perf_counter() - warmup
             for w in measured_target.workloads:
-                measure = await engine.measure(w, 0, "target")
+                measure = await timed(engine, w, 0, "target")
                 before.append(measure.throughput)
                 timings["reference_anchor_seconds"] = (
                     timings.get("reference_anchor_seconds", 0) + measure.elapsed_seconds
                 )
+        await warm_heads()
         rng = random.Random(seed)
         for repeat in range(target.policy.repeats):
             arms = list(checkpoints)
@@ -197,10 +228,10 @@ async def measure_configurations(
             for arm in arms:
                 async with prepared(checkpoints[arm], f"{repeat}-{arm}.log") as engine:
                     for w in measured_target.workloads:
-                        measurements.append(await engine.measure(w, repeat, arm))
+                        measurements.append(await timed(engine, w, repeat, arm))
         async with prepared(None, "reference-after.log") as engine:
             for w in measured_target.workloads:
-                measure = await engine.measure(w, 0, "target")
+                measure = await timed(engine, w, 0, "target")
                 after.append(measure.throughput)
                 timings["reference_anchor_seconds"] = (
                     timings.get("reference_anchor_seconds", 0) + measure.elapsed_seconds

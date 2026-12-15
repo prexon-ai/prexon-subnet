@@ -116,4 +116,5 @@ def pod(tmp_path, monkeypatch):
 
     monkeypatch.setattr("evaluation.measurement.launch_server", server)
     monkeypatch.setattr("evaluation.measurement.recording", lambda _: nullcontext())
+    monkeypatch.setattr("evaluation.measurement.kernel_files", set)
     return checkpoint, snapshot, calls
