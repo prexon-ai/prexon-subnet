@@ -1,6 +1,6 @@
 import os
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 import pytest
 
@@ -115,4 +115,5 @@ def pod(tmp_path, monkeypatch):
         yield Engine()
 
     monkeypatch.setattr("evaluation.measurement.launch_server", server)
+    monkeypatch.setattr("evaluation.measurement.recording", lambda _: nullcontext())
     return checkpoint, snapshot, calls

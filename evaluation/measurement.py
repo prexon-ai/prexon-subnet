@@ -18,6 +18,7 @@ from evaluation.cache import stage_target_async
 from evaluation.datasets.sampling import materialize, select_round
 from evaluation.scoring import hardware_matches
 from evaluation.sglang import Arm, SGLangClient, launch_server
+from evaluation.telemetry import recording
 from shared.contracts import BenchmarkEvidence, ExecutionTimings, HardwareEvidence, Measurement
 from shared.datasets import DatasetEvidence, RoundPlan
 from shared.targets import TargetConfig
@@ -223,7 +224,8 @@ async def measure_configurations(
 
     try:
         async with asyncio.timeout(max(0.001, deadline - time.time())):
-            return await collect()
+            with recording(log_dir):
+                return await collect()
     except (Exception, asyncio.CancelledError) as exc:
         return BenchmarkEvidence(
             status="inconclusive",
