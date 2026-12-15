@@ -74,7 +74,7 @@ and pickle files are rejected.
 ## 4. Submit
 
 ```bash
-uv run prexon-miner submit /path/head.tar.gz --netuid 137 \
+uv run prexon-miner submit /path/head.tar.gz \
   --wallet-name miner --wallet-hotkey default
 ```
 
@@ -104,7 +104,7 @@ uv run python -c "from shared.chain import commit_artifact, wallet; commit_artif
 
 | Option | Default |
 | --- | --- |
-| `--netuid` | Required to submit: 137 |
+| `--netuid` | 137 (mainnet); give your subnet's ID on testnet |
 | `--network` | `finney` (mainnet); `test` for testnet |
 | `--wallet-name`, `--wallet-hotkey` | `default` |
 | `--wallet-path` | `~/.bittensor/wallets` |

@@ -151,14 +151,13 @@ def test_miner_takes_everything_from_flags_never_env(tmp_path, monkeypatch, caps
         "miner.submit.submit", lambda *args, **kwargs: calls.append((args, kwargs)) or "a" * 64
     )
     package = str(tmp_path / "head.tar.gz")
-    # There is no default subnet: submit needs --netuid, and PREXON_NETUID is ignored.
+    # The subnet defaults to mainnet's 137, and PREXON_NETUID is ignored.
     monkeypatch.setattr(sys, "argv", ["prexon-miner", "submit", package])
-    with pytest.raises(SystemExit) as stop:
-        main()
-    assert stop.value.code == 2 and "--netuid" in capsys.readouterr().err
+    main()
+    assert calls[0][1]["netuid"] == 137
     monkeypatch.setattr(sys, "argv", ["prexon-miner", "submit", package, "--netuid", "17"])
     main()
-    assert calls[0][1] == {
+    assert calls[1][1] == {
         "netuid": 17,
         "network": "finney",
         "api_url": "https://prexonai.com/api/v1",

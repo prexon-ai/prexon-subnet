@@ -13,6 +13,7 @@ from shared.targets import find_competition, load_competitions
 DEFAULTS = {
     "api_url": "https://prexonai.com/api/v1",
     "network": "finney",
+    "netuid": 137,
     "wallet_name": "default",
     "wallet_hotkey": "default",
     "wallet_path": "~/.bittensor/wallets",
@@ -26,7 +27,7 @@ def _common_options() -> argparse.ArgumentParser:
     common.add_argument(
         "--network", choices=["finney", "test"], help="Bittensor network (default: finney)"
     )
-    common.add_argument("--netuid", type=int, help="The Prexon subnet ID (required to submit)")
+    common.add_argument("--netuid", type=int, help="The Prexon subnet ID (default: 137)")
     common.add_argument("--wallet-name", help="Default: default")
     common.add_argument("--wallet-hotkey", help="Default: default")
     common.add_argument("--wallet-path", help=f"Default: {DEFAULTS['wallet_path']}")
@@ -88,8 +89,6 @@ def main() -> None:
     if args.command == "submit":
         from miner.submit import submit
 
-        if not hasattr(args, "netuid"):
-            parser.error("submit requires --netuid, the Prexon subnet ID")
         print(
             submit(
                 args.package,

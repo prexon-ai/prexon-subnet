@@ -69,7 +69,7 @@ uv sync --frozen --extra miner
    ```bash
    uv run prexon-miner package --competition RadixArk/Qwen4-35B-A3B-NVFP4 \
      --checkpoint head --provenance provenance.json --output head.tar.gz
-   uv run prexon-miner submit head.tar.gz --netuid 137 --wallet-name miner --wallet-hotkey default
+   uv run prexon-miner submit head.tar.gz --wallet-name miner --wallet-hotkey default
    ```
 
 Each hotkey gets **one upload**, so submit only a head you have measured. The
