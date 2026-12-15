@@ -205,6 +205,7 @@ def test_private_download_capabilities_do_not_leak_to_logs_or_errors(
     )
     monkeypatch.setattr("shared.artifacts.store.httpx.stream", client.stream)
     caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="httpx")  # bittensor, once imported, mutes it
     url = "https://s3.hippius.com/private/head?X-Amz-Signature=private-capability"
     if status == 200:
         download_url(url, tmp_path / "head", 1024)

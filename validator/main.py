@@ -128,6 +128,17 @@ def main() -> None:
         )
         return
     os.umask(0o077)
+    # Importing bittensor removes every logging handler and sets each existing logger,
+    # ours included, to CRITICAL: load it first, then reopen ours.
+    import bittensor  # noqa: F401
+
+    for name, logger in logging.root.manager.loggerDict.items():
+        if isinstance(logger, logging.Logger) and name.split(".")[0] in {
+            "evaluation",
+            "shared",
+            "validator",
+        }:
+            logger.setLevel(logging.NOTSET)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if not args.full and not args.requeue_stalled:
         from validator.ledger import fetch_public, run_light
