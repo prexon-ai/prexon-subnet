@@ -74,6 +74,7 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     assert summary.best_speedup == 3
     assert summary.reward_shares == (0.5, 0.35)
     assert (summary.active_from, summary.active_to) == (100, None)
+    assert summary.evaluating  # its session is open
     model = models[summary.id]
     # The head on the GPU comes first, then the rest in the order they will run.
     assert [(q.hotkey, q.uid, q.status) for q in model.queue] == [
@@ -91,6 +92,10 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     # These winners were released to a local directory, which nobody can download from.
     assert newest.checkpoint_url is None
     assert "private" not in model.model_dump_json()
+    for session in state.active_sessions():
+        state.finish_session(session["id"], 301)
+    index, _ = build_history(state, (profile,), owners, 302, 20)
+    assert not index.models[0].evaluating
 
 
 def test_crowned_head_links_to_its_package_once_it_is_in_public_storage(tmp_path):
@@ -116,6 +121,7 @@ def test_retired_model_keeps_its_results_but_has_no_queue_or_rewards(tmp_path):
     assert (active.active_from, active.active_to, active.evaluated) == (600, None, 0)
     assert (past.active_from, past.active_to) == (100, 500)
     assert (past.queued, past.reward_shares, past.winners, past.evaluated) == (0, (), 2, 3)
+    assert not past.evaluating and not active.evaluating  # the open session is the old model's
     history = models[past.id]
     assert history.queue == ()
     assert all(s.share == 0 for s in history.submissions)

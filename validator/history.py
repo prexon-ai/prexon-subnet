@@ -33,6 +33,7 @@ def _history(
     slug: str,
     *,
     active: bool,
+    evaluating: bool,
     period: dict[str, Any],
     shares: dict[str, float],
     releases: dict[str, Any],
@@ -85,6 +86,7 @@ def _history(
         gpu_type=target.hardware.gpu_type,
         gpu_count=target.hardware.gpu_count,
         queued=len(queue),
+        evaluating=evaluating,
         evaluated=len(submissions),
         winners=sum(s.crowned for s in submissions),
         best_speedup=max(crowned_speedups, default=None),
@@ -115,6 +117,7 @@ def build_history(
             length += 5  # two models sharing a name and a revision prefix
         slugs[key] = slug
     histories: dict[str, ModelHistory] = {}
+    sessions = {s["target_key"] for s in state.active_sessions()}
     for key, target in known.items():
         active = key in enabled
         shares = {
@@ -128,6 +131,7 @@ def build_history(
             target,
             slugs[key],
             active=active,
+            evaluating=active and key in sessions,
             period=periods[key],
             shares=shares,
             releases=releases,

@@ -271,6 +271,8 @@ class ModelSummary(FrozenModel):
     gpu_type: str
     gpu_count: int
     queued: int = Field(ge=0)
+    # A session is open for it: its GPU is starting or a head is being evaluated.
+    evaluating: bool = False
     evaluated: int = Field(ge=0)
     winners: int = Field(ge=0)
     best_speedup: float | None = None
