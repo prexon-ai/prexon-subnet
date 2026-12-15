@@ -2,8 +2,8 @@
   "methods": [
     "dflash2"
   ],
-  "engine_version": "0.0.0.dev1+gf157ba0e4",
-  "worker_image": "prexonai/prexon-worker:nightly-20261213-f157ba0e-4@sha256:b9ac3de0ac10d4af5845a40d7ef6fb60eba418cc3257d59286f49106423a46b0",
+  "engine_version": "0.0.0.dev1+g42783e2df",
+  "worker_image": "prexonai/prexon-worker:nightly-20261214-42783e2d-3@sha256:ba12eb739b0b6f2883019a708f9af33b52e8808c4ccb515b77d9a595474e0cf3",
   "lium_template_id": "",
   "dtype": "bfloat16",
   "context_length": 8192,
