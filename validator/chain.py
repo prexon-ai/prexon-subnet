@@ -22,6 +22,28 @@ from validator.config import (
 log = logging.getLogger(__name__)
 
 
+def revealed_commitments(client: Any, block: int) -> dict[str, list[tuple[int, str]]]:
+    """bittensor's get_all_revealed_commitments without its failure on readable payloads.
+
+    The chain client returns a payload that is valid UTF-8 as text, where bittensor's
+    decoder expects hex: every px1 reveal broke it. An unreadable entry is skipped, so one
+    hotkey's malformed commitment cannot stop discovery for everyone.
+    """
+    records: dict[str, list[tuple[int, str]]] = {}
+    for hotkey, entries in client.query_map(
+        module="Commitments", name="RevealedCommitments", params=[NETUID], block=block
+    ):
+        for raw, revealed_at in entries:
+            try:
+                data = bytes.fromhex(raw[2:]) if raw.startswith("0x") else raw.encode()
+                skip = {0: 1, 1: 2}.get(data[0] & 0b11, 4)  # the SCALE length prefix
+                text = data[skip:].decode("utf-8", errors="ignore")
+            except (AttributeError, IndexError, ValueError):
+                continue  # stays in storage: a log line here would repeat on every scan
+            records.setdefault(hotkey, []).append((int(revealed_at), text))
+    return records
+
+
 class ChainSnapshot(FrozenModel):
     block: int
     finalized_block: int | None = None
@@ -60,7 +82,7 @@ class BittensorChain:
         previous = self._reveal_hashes
         hashes: dict[int, str] = {}
         for block in blocks:
-            records = self.client.get_all_revealed_commitments(NETUID, block=block)
+            records = revealed_commitments(self.client, block)
             for hotkey, entries in records.items():
                 if hotkey not in by_hotkey:
                     continue

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from tests.factories import PrunedChainNode, target
+from tests.factories import PrunedChainNode, stored_reveal, target
 from validator.chain import BittensorChain
 from validator.providers.lium import LiumProvider
 
@@ -25,9 +25,10 @@ class ChainBoundary:
         self.queries.append(block)
         return SimpleNamespace(neurons=[SimpleNamespace(uid=1, hotkey="miner")])
 
-    def get_all_revealed_commitments(self, netuid, block):
+    def query_map(self, module, name, params, block):
         self.queries.append(block)
-        return {"miner": ((99, "px1:" + "c" * 64), (101, "px1:" + "d" * 64))}
+        c, d = stored_reveal("px1:" + "c" * 64), stored_reveal("px1:" + "d" * 64)
+        return [["miner", [(c, 99), (d, 101)]]]
 
     def get_block_hash(self, block):
         return f"hash-{block}"
@@ -45,6 +46,20 @@ def test_chain_reads_finalized_snapshot_and_excludes_future(set_config):
     assert [c.artifact for c in snapshot.commitments] == ["c" * 64]
     assert snapshot.commitments[0].submitted_at == 1_800_000_000 + 99 * 12
     assert boundary.queries == [100, 100]
+
+
+def test_chain_scan_reads_text_and_hex_reveals_and_skips_unreadable_ones(set_config):
+    # The node returns a UTF-8 payload as text; bittensor's own reader only takes hex.
+    class Node(ChainBoundary):
+        def query_map(self, module, name, params, block):
+            text = stored_reveal("px1:" + "c" * 64)
+            hexed = "0x" + stored_reveal("px1:" + "d" * 64).encode().hex()
+            junk = [("0xzz", 98), ("", 98), (None, 98)]
+            return [["miner", [*junk, (text, 98), (hexed, 99)]]]
+
+    set_config(NETUID=1)
+    snapshot = BittensorChain(client=Node()).scan()
+    assert [c.artifact for c in snapshot.commitments] == ["c" * 64, "d" * 64]
 
 
 def test_chain_scan_does_not_reread_the_time_of_reveals_it_already_knows(set_config):

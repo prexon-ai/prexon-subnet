@@ -189,6 +189,17 @@ def evaluate_argv(head, *flags, competition=None, backend="pod"):
     ]
 
 
+def stored_reveal(payload: str) -> str:
+    """A reveal as the chain client returns it: SCALE length and bytes, as text when UTF-8."""
+    data = payload.encode()
+    n = len(data)
+    data = (bytes([n << 2]) if n < 64 else ((n << 2) | 1).to_bytes(2, "little")) + data
+    try:
+        return data.decode()
+    except UnicodeDecodeError:
+        return "0x" + data.hex()
+
+
 class PrunedChainNode:
     """A non-archive RPC node: state older than `window` blocks has been discarded."""
 
@@ -215,12 +226,13 @@ class PrunedChainNode:
             neurons=[SimpleNamespace(uid=1, hotkey="miner"), SimpleNamespace(uid=0, hotkey="burn")]
         )
 
-    def get_all_revealed_commitments(self, netuid, block):
+    def query_map(self, module, name, params, block):
+        assert (module, name) == ("Commitments", "RevealedCommitments")
         self._require_state(block)
-        return {
-            hotkey: tuple(entry for entry in entries if entry[0] <= block)
+        return [
+            [hotkey, [(stored_reveal(payload), at) for at, payload in entries if at <= block]]
             for hotkey, entries in self.reveals.items()
-        }
+        ]
 
     def get_block_hash(self, block):
         self.block_hash_queries.append(block)
