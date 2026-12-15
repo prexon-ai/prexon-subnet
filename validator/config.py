@@ -66,7 +66,7 @@ UPLOAD_POLICY_PATH = ROOT / "runtime/intake-policy/upload-policy.json"
 # Upload API ----------------------------------------------------------------------------
 API_HOST = "127.0.0.1"
 API_PORT = 8080
-UPLOADS_ENABLED = False
+UPLOADS_ENABLED = True
 # The API's own nonce and quota state, separate from the validator's database.
 UPLOAD_STATE_PATH = ROOT / "runtime/api/uploads.sqlite3"
 UPLOAD_POLICY_MAX_AGE_SECONDS = 300
