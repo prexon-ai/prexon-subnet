@@ -16,7 +16,6 @@ _env = {**dotenv_values(ROOT / ".env"), **os.environ}
 LIUM_API_KEY = _env.get("LIUM_API_KEY") or ""
 LIUM_TEMPLATE_ID = _env.get("LIUM_TEMPLATE_ID") or ""
 # Where the validator rents GPUs: "lium" or "vast" (Vast.ai). prexon-evaluate uses Lium.
-GPU_PROVIDER = (_env.get("GPU_PROVIDER") or "lium").strip().lower()
 VAST_API_KEY = _env.get("VAST_API_KEY") or ""
 # Hugging Face token for every download (targets, datasets, tokenizers); read access is enough.
 HF_TOKEN = _env.get("HF_TOKEN") or ""

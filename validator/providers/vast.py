@@ -1,7 +1,7 @@
 """Vast.ai rentals for the validator's GPU sessions (https://docs.vast.ai/api-reference).
 
 shortcut: Vast has no rental time limit, so only this validator deletes an instance: at the
-session's end, its deadline or SESSION_MAX_COST. If the validator is down for long, a rented
+session's end or its deadline. If the validator is down for long, a rented
 instance keeps billing; add an outside watchdog with its own Vast key if that matters.
 """
 
@@ -11,6 +11,7 @@ import json
 import math
 import shlex
 import time
+from collections.abc import Collection
 from typing import Any
 
 import httpx
@@ -22,11 +23,15 @@ from shared.targets import TargetConfig
 from validator.providers.lium import launch_worker
 
 # Vast's names for the GPU types competitions name (hardware.gpu_type, Lium's naming).
-GPU_NAMES = {"RTX PRO 6000 Blackwell Server Edition": "RTX PRO 6000 S"}
-# Hosts may cap the GPU's power (one Server Edition ran at 312 W); the qualification and Lium
-# machines ran at 600 W. shortcut: this is the host's listing, which can overstate the actual
-# limit; if capped hosts still slip through, make the worker refuse below it.
-MIN_GPU_POWER_W = 600
+GPU_NAMES = {
+    "RTX PRO 6000 Blackwell Server Edition": ["RTX PRO 6000 S"],
+    "RTX PRO 6000 Blackwell": ["RTX PRO 6000 S", "RTX PRO 6000 WS", "RTX PRO 6000 Max-Q"],
+}
+# Vast's measured speed score: healthy RTX PRO 6000 hosts list about 280; degraded ones
+# (low memory bandwidth, broken benchmarks) list 10 to 240. shortcut: listings miss a GPU that
+# throttles under load (a 600 W host ran at 390 MHz, ~6x slower, past max_job_seconds); if jobs
+# time out, make the worker check its clock.
+MIN_DLPERF = 250
 # Vast never gives up on an instance that cannot start (a stuck image pull keeps billing):
 # one not running this long after its start counts as failed. The test instance took 19 min.
 STARTUP_SECONDS = 3600
@@ -47,11 +52,13 @@ class VastProvider:
             timeout=30,
         )
 
-    def build_request(self, session: dict[str, Any], target: TargetConfig) -> dict[str, Any]:
+    def build_request(
+        self, session: dict[str, Any], target: TargetConfig, avoid: Collection[int] = ()
+    ) -> dict[str, Any]:
         hf_token()  # The worker downloads the target with it: refuse before renting, not after.
         hardware = target.hardware
-        gpu = GPU_NAMES.get(hardware.gpu_type)
-        if gpu is None:
+        gpus = GPU_NAMES.get(hardware.gpu_type)
+        if gpus is None:
             raise ValueError(f"No Vast.ai GPU name for {hardware.gpu_type}")
         hours = max(1, math.ceil((session["deadline"] - session["started_at"]) / 3600))
         price = min(hardware.max_price_per_gpu_hour, self.max_cost / (hardware.gpu_count * hours))
@@ -60,21 +67,25 @@ class VastProvider:
             "label": f"prexon-{session['id']}",
             # Vast reports memory in MB and download speed in Mbps.
             "offers": {
-                "gpu_name": {"eq": gpu},
+                "gpu_name": {"in": gpus},
                 "num_gpus": {"eq": hardware.gpu_count},
                 "gpu_ram": {"gte": hardware.min_vram_gb * 1000},
                 "cpu_cores_effective": {"gte": hardware.min_cpus},
                 "cpu_ram": {"gte": hardware.min_ram_gb * 1000},
                 "disk_space": {"gte": hardware.min_disk_gb},
                 "inet_down": {"gte": hardware.min_download_mbps},
-                "gpu_max_power": {"gte": MIN_GPU_POWER_W},
+                "dlperf": {"gte": MIN_DLPERF},
+                # Machines too slow for an earlier head.
+                **({"machine_id": {"notin": sorted(avoid)}} if avoid else {}),
                 "dph_total": {"lte": price * hardware.gpu_count},
                 "verified": {"eq": True},
                 "rentable": {"eq": True},
                 "rented": {"eq": False},
                 "type": "ondemand",
-                "order": [["dph_total", "asc"]],
-                "limit": 5,
+                # Scores do not depend on speed, but a faster pod finishes sooner: full power
+                # first (Vast ignores a second sort key, so rent sorts by price within it).
+                "order": [["gpu_max_power", "desc"]],
+                "limit": 20,
             },
             "image": target.worker_image,
             "disk": hardware.min_disk_gb,
@@ -92,7 +103,10 @@ class VastProvider:
             return existing
         response = self.client.post("v0/bundles/", json=request["offers"])
         response.raise_for_status()
-        offers = response.json().get("offers") or []
+        offers = sorted(
+            response.json().get("offers") or [],
+            key=lambda o: (-(o.get("gpu_max_power") or 0), o.get("dph_total") or 0),
+        )
         if not offers:
             raise RentalRefused(409, "no_offer_matches_spec")
         key = SSH_PUBLIC_KEY.expanduser().read_text().strip()
@@ -140,7 +154,11 @@ class VastProvider:
             state = "failed"
         else:
             state = "pending"
-        pod: dict[str, Any] = {"status": state, "price": price}
+        pod: dict[str, Any] = {
+            "status": state,
+            "price": price,
+            "machine_id": instance.get("machine_id"),
+        }
         # Vast reports no spend: the hourly price since the start (bandwidth is extra).
         if started:
             pod["spend_to_date"] = price * age / 3600
@@ -170,5 +188,9 @@ class VastProvider:
         if response.status_code != 404:
             response.raise_for_status()
 
-    def launch(self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str) -> None:
-        launch_worker(self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url)
+    def launch(
+        self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str, progress_url: str
+    ) -> None:
+        launch_worker(
+            self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url, progress_url
+        )

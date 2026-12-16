@@ -64,17 +64,20 @@ storage and sets weights. The [upload API](api.md#upload-api) runs on the same m
 ### Configure
 
 ```bash
-uv sync --frozen --extra validator --extra api
+uv sync --frozen --extra validator --extra api --extra datasets
 cp .env.example .env
 ```
 
 `.env` holds only secrets, in two sections:
 
 - **Validator:** network, netuid, wallet and the Hippius S3 key.
-- **Evaluation:** `GPU_PROVIDER` (`vast` or `lium`, the default) and that provider's API
-  key (Lium also needs its template), Hugging Face token and SSH key, for GPU rentals.
-  Vast.ai has no rental time limit: only the validator deletes its instances, so keep it
-  running while a session is open.
+- **Evaluation:** the API key of Lium, Vast.ai or both (Lium also needs its template),
+  Hugging Face token and SSH key, for GPU rentals. The validator rents from Lium first and
+  from Vast.ai when Lium has no matching machine or cannot be used (for example, its
+  template still names an older worker image). Vast.ai has no rental time limit: only the
+  validator deletes its instances, so keep it running while a session is open. On Vast.ai the validator takes the host with the highest
+  GPU power limit, the cheapest among those, and skips hosts whose speed score shows a fault
+  and machines that were too slow for an earlier head.
 
 Every other setting is a commented value in `validator/config.py` (validator and upload
 API) or `evaluation/config.py` (rentals). `uv run pytest tests/validator/test_config.py`
@@ -99,15 +102,17 @@ Rules:
 - Never delete a file: retire a model with `"active": false`. A new revision edits the
   same file.
 - Changing `shared.json` changes every competition's benchmark, so each one needs a new
-  qualification record.
+  qualification record. Heads already waiting keep the benchmark they were submitted under;
+  to evaluate them on the new one, stop the validator between sessions and run
+  `uv run prexon-validator --move-waiting` before starting it again.
 - Restart the validator after an edit, then commit and push so miners can pull it.
 - Models that need extra serving options use `tokenizer_subfolder`, `server_args` and
   `draft_server_args`. None of them may enable remote code.
 
 To add a public reference, package the published head with `prexon-miner package`, store
 it with `prexon-validator --publish-reference PACKAGE`, and set `"public_reference":
-{"artifact": "<printed SHA-256>", "method": "dflash2"}`. Prepare the competition's prompt
-bank as in [datasets](datasets.md).
+{"artifact": "<printed SHA-256>", "method": "dflash2"}`. Prompts are drawn as in
+[datasets](datasets.md); the Hugging Face token needs The Stack's terms accepted.
 
 ### Qualify a competition
 
@@ -170,14 +175,27 @@ Each competition has one queue and one GPU session at a time. A session starts w
 heads are ready, or 6 hours after the oldest ready commitment. Different competitions can
 run at the same time.
 
-A session evaluates at most 10 heads, oldest first, one after another on one GPU; the rest
-wait for the next session. It ends, and its pod is deleted, once its heads are done, or
-after 24 hours at the latest. Lium also enforces that limit itself; Vast.ai does not.
+A session evaluates every head that was ready when it started, with no limit on how many,
+oldest first, one after another on one GPU; heads that arrive meanwhile wait for the next
+session. Each verdict is published as soon as its evaluation ends. The session ends, and
+its pod is deleted, once its heads are done, after 24 hours, or once its rental has cost
+$100 (`SESSION_SECONDS`, `SESSION_MAX_COST`); it starts an evaluation only while a whole
+`max_job_seconds` is left. Heads it did not reach, or whose evaluation it cut short, go
+first in the next session, which starts at once. Lium also ends the rental after 24 hours;
+Vast.ai does not.
 
-- An evaluation that ends without a verdict is a failed attempt. After 3, the submission
-  is set aside as `stalled`. That is not a loss; it just stops blocking the queue. Jobs
-  cut short by a session ending, a pod failure or a shutdown don't count. After fixing
-  the cause, stop the validator and run `uv run prexon-validator --requeue-stalled`.
+Each evaluation measures two heads, the new one and the current winner (or the public
+reference before the first win): about 35 minutes on a healthy RTX PRO 6000, and at most
+`max_job_seconds` (2 h 20 min). Each head has an hour (`HEAD_SECONDS`), counted from the
+end of the one before. A head still running then means the GPU is too slow: the validator
+deletes the pod and rents another, on Vast.ai never that machine again, and retries the
+head first.
+
+- An evaluation that ends without a verdict, or runs out of time, is a failed attempt.
+  After 3, the submission is set aside as `stalled`. That is not a loss; it just stops
+  blocking the queue. Jobs cut short by a session ending, a pod failure or a shutdown
+  don't count. After fixing the cause, stop the validator and run
+  `uv run prexon-validator --requeue-stalled`.
 - After a session without any verdict, the next rental waits 5 minutes, doubling after
   each further one up to an hour. Refused rentals cost nothing.
 

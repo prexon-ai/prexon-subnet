@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Collection
 from typing import Any
 
 import httpx
@@ -64,7 +65,10 @@ class LiumClient:
             timeout=30,
         )
 
-    def build_request(self, session: dict[str, Any], target: TargetConfig) -> dict[str, Any]:
+    def build_request(
+        self, session: dict[str, Any], target: TargetConfig, avoid: Collection[int] = ()
+    ) -> dict[str, Any]:
+        """`avoid` (machines too slow before) is ignored: Lium picks the machine itself."""
         template = target.lium_template_id or LIUM_TEMPLATE_ID
         if not template:
             raise ValueError("Configure a Lium template for the pinned worker image")

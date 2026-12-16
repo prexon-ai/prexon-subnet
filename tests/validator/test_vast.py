@@ -17,7 +17,7 @@ SESSION = {"id": "abc", "started_at": 1000.0, "deadline": 1000.0 + 24 * 3600}
 def server_edition():
     t = target()
     hardware = t.hardware.model_copy(
-        update={"gpu_type": "RTX PRO 6000 Blackwell Server Edition", "min_download_mbps": 2000}
+        update={"gpu_type": "RTX PRO 6000 Blackwell", "min_download_mbps": 2000}
     )
     return t.model_copy(update={"hardware": hardware})
 
@@ -43,20 +43,24 @@ def test_the_request_asks_vast_for_the_competition_hardware(set_config):
     provider, calls = fake_vast(lambda *_: (500, {}))
     request = provider.build_request(SESSION, server_edition())
     offers = request["offers"]
-    assert offers["gpu_name"] == {"eq": "RTX PRO 6000 S"}
+    assert offers["gpu_name"] == {"in": ["RTX PRO 6000 S", "RTX PRO 6000 WS", "RTX PRO 6000 Max-Q"]}
     assert offers["gpu_ram"] == {"gte": 80_000}  # Vast counts memory in MB
     assert offers["inet_down"] == {"gte": 2000}  # and download speed in Mbps
-    assert offers["gpu_max_power"] == {"gte": 600}  # no power-capped hosts
+    assert offers["dlperf"] == {"gte": 250}  # no degraded hosts
+    assert offers["order"] == [["gpu_max_power", "desc"]]  # full power first
     # 100 dollars over 24 hours allows 4.17 an hour, above the competition's own 3.
     assert offers["dph_total"] == {"lte": 3} and request["max_price_per_gpu_hour"] == 3
     assert request["label"] == "prexon-abc" and request["termination_hours"] == 24
     assert "hf_secret" not in json.dumps(request)
     assert calls == []  # building a request rents nothing
+    assert "machine_id" not in offers
+    avoiding = provider.build_request(SESSION, server_edition(), avoid={9, 7})
+    assert avoiding["offers"]["machine_id"] == {"notin": [7, 9]}  # too slow before
     with pytest.raises(ValueError, match="No Vast.ai GPU name"):
         provider.build_request(SESSION, target())
 
 
-def test_rent_takes_the_cheapest_offer_still_available(set_config, tmp_path):
+def test_rent_takes_the_cheapest_full_power_offer_still_available(set_config, tmp_path):
     key = tmp_path / "id.pub"
     key.write_text("ssh-ed25519 AAAA prexon-lium\n")
     set_config(HF_TOKEN="hf_secret", SSH_PUBLIC_KEY=key)
@@ -65,7 +69,13 @@ def test_rent_takes_the_cheapest_offer_still_available(set_config, tmp_path):
         if path == "/api/v1/instances/":
             return 200, {"instances": []}
         if path == "/api/v0/bundles/":
-            return 200, {"offers": [{"id": 11}, {"id": 12}]}
+            offers = [
+                {"id": 10, "gpu_max_power": 300, "dph_total": 1.0},
+                {"id": 13, "gpu_max_power": 600, "dph_total": 1.8},
+                {"id": 11, "gpu_max_power": 600, "dph_total": 1.5},
+                {"id": 12, "gpu_max_power": 600, "dph_total": 1.6},
+            ]
+            return 200, {"offers": offers}
         if path == "/api/v0/asks/11/":
             return 404, {"success": False, "error": "invalid_args", "msg": "no_such_ask"}
         return 200, {"success": True, "new_contract": 777}
@@ -74,7 +84,11 @@ def test_rent_takes_the_cheapest_offer_still_available(set_config, tmp_path):
     request = provider.build_request(SESSION, server_edition())
     assert provider.rent("abc", request) == "777"
     (_, _, created, _) = calls[-1]
-    assert calls[-1][1] == "/api/v0/asks/12/"
+    # 11 (the cheapest at 600 W) was taken since the search; 12 is next, before 13 and 10.
+    assert [path for _, path, _, _ in calls if "/asks/" in path] == [
+        "/api/v0/asks/11/",
+        "/api/v0/asks/12/",
+    ]
     assert created["label"] == "prexon-abc" and created["image"] == request["image"]
     assert "ssh-ed25519 AAAA prexon-lium" in created["onstart"]
     assert "hf_secret" not in json.dumps(created)
@@ -123,6 +137,7 @@ def test_status_reports_state_price_spend_and_a_usable_ssh_descriptor(set_config
             "dph_total": 1.5,
             "start_date": now - minutes * 60,
             "ssh_host": "ssh5.vast.ai",
+            "machine_id": 41,
             "ssh_port": 10882,
         }
         return 200, {"instances": instance}
@@ -130,7 +145,7 @@ def test_status_reports_state_price_spend_and_a_usable_ssh_descriptor(set_config
     provider, _ = fake_vast(handle)
     assert provider.status("777")["status"] == "pending"
     pod = provider.status("777")
-    assert pod["status"] == "running" and pod["price"] == 1.5
+    assert pod["status"] == "running" and pod["price"] == 1.5 and pod["machine_id"] == 41
     assert pod["spend_to_date"] == pytest.approx(3.0, rel=0.01)
     argv = ssh_arguments(pod["ssh_connect_cmd"], "777")
     assert argv[argv.index("-p") + 1] == "10882" and "root@ssh5.vast.ai" in argv

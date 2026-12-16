@@ -15,13 +15,16 @@ data=json.load(sys.stdin)
 os.makedirs('/tmp/prexon-worker',exist_ok=True)
 with open('/tmp/prexon-worker/launcher.log','ab') as log:
  subprocess.Popen([sys.executable,'-m','validator.worker','--job-url',data['job_url'],
-                   '--result-url',data['result_url']],stdin=subprocess.DEVNULL,
+                   '--result-url',data['result_url'],'--progress-url',data['progress_url']],
+                  stdin=subprocess.DEVNULL,
                   stdout=log,stderr=log,start_new_session=True,
                   env={**os.environ,**data['env']})
 """
 
 
-def launch_worker(ssh_connect_cmd: str, pod_id: str, job_url: str, result_url: str) -> None:
+def launch_worker(
+    ssh_connect_cmd: str, pod_id: str, job_url: str, result_url: str, progress_url: str
+) -> None:
     """Start the worker on a rented machine over SSH; every provider's pods run it the same way."""
     settings = worker_settings()
     subprocess.run(
@@ -29,7 +32,14 @@ def launch_worker(ssh_connect_cmd: str, pod_id: str, job_url: str, result_url: s
             *ssh_arguments(ssh_connect_cmd, pod_id),
             "/opt/prexon/.venv/bin/python -c " + shlex.quote(_LAUNCH),
         ],
-        input=json.dumps({"job_url": job_url, "result_url": result_url, "env": settings}),
+        input=json.dumps(
+            {
+                "job_url": job_url,
+                "result_url": result_url,
+                "progress_url": progress_url,
+                "env": settings,
+            }
+        ),
         text=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -39,5 +49,9 @@ def launch_worker(ssh_connect_cmd: str, pod_id: str, job_url: str, result_url: s
 
 
 class LiumProvider(LiumClient):
-    def launch(self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str) -> None:
-        launch_worker(self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url)
+    def launch(
+        self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str, progress_url: str
+    ) -> None:
+        launch_worker(
+            self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url, progress_url
+        )
