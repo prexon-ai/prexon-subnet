@@ -442,9 +442,23 @@ def test_a_head_out_of_time_replaces_the_gpu_and_never_rents_that_machine_again(
     assert provider.deleted == ["pod-" + job.session_id]
     # One failed attempt, back in the queue for another GPU.
     assert state.submissions()[0]["status"] == "ready"
-    assert controller._slow_machines() == [7]
+    assert controller._banned_machines() == [7]
     controller.tick(23000 + 3600 + 300)
     assert len(provider.rents) == 2 and provider.avoided[-1] == [7]
+
+
+def test_a_machine_that_fails_during_a_session_is_never_rented_again(tmp_path):
+    controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
+    provider.status = lambda _: {"status": "RUNNING", "spend_to_date": 0, "machine_id": 9}
+    controller.tick(21600)
+    job = provider.jobs[0]
+    provider.status = lambda _: {"status": "FAILED", "machine_id": 9}  # e.g. the host went offline
+    controller.tick(21700)
+    assert provider.deleted == ["pod-" + job.session_id]
+    assert state.submissions()[0]["status"] == "ready"  # abandoned: no attempt counted
+    provider.status = lambda _: {"status": "RUNNING", "spend_to_date": 0, "machine_id": 8}
+    controller.tick(21700 + 300)
+    assert len(provider.rents) == 2 and provider.avoided[-1] == [9]
 
 
 def test_a_session_starts_no_evaluation_it_cannot_finish(tmp_path):

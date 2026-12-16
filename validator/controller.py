@@ -286,8 +286,15 @@ class Controller:
                     return  # Keep ownership until an ambiguous rental's provider TTL has elapsed.
         self.state.finish_session(session["id"], now)
 
-    def _slow_machines(self) -> list[int]:
-        return [int(m) for m in json.loads(self.state.metadata("slow_machines") or "[]")]
+    def _banned_machines(self) -> list[int]:
+        return [int(m) for m in json.loads(self.state.metadata("banned_machines") or "[]")]
+
+    def _ban(self, pod: dict[str, Any], reason: str) -> None:
+        """Never rent this machine again (Vast.ai; Lium chooses its machines itself)."""
+        if pod.get("machine_id") is not None:
+            banned = {*self._banned_machines(), int(pod["machine_id"])}
+            self.state.set_metadata("banned_machines", json.dumps(sorted(banned)))
+            log.warning("machine_banned machine=%s reason=%s", pod["machine_id"], reason)
 
     def _advance(self, session: dict[str, Any], now: float) -> None:
         if self.provider is None:
@@ -329,7 +336,7 @@ class Controller:
             self.state.set_sampling(session["id"], context, digest)
             session = self.state.session(session["id"])
         if session["request"] is None:
-            request = self.provider.build_request(session, target, avoid=self._slow_machines())
+            request = self.provider.build_request(session, target, avoid=self._banned_machines())
             self.state.set_request(session["id"], request)
             session = self.state.session(session["id"])
         if session["pod_id"] is None:
@@ -365,6 +372,7 @@ class Controller:
             return
         status = str(pod.get("status", "")).lower()
         if status in FAILED_POD_STATUSES:
+            self._ban(pod, "failed")
             self.stop_session(session, now)
             return
         if status not in {"running", "ready", "active"}:
@@ -417,10 +425,7 @@ class Controller:
                 outcome = self.state.timeout_job(job, max_attempts=MAX_EVALUATION_ATTEMPTS)
                 if outcome == "stalled":
                     log.warning("submission_stalled submission=%s", job.commitment.identity)
-                if pod.get("machine_id") is not None:
-                    slow = {*self._slow_machines(), int(pod["machine_id"])}
-                    self.state.set_metadata("slow_machines", json.dumps(sorted(slow)))
-                    log.warning("slow_machine machine=%s job=%s", pod["machine_id"], job.job_id)
+                self._ban(pod, "too_slow")
                 self.stop_session(session, now)
                 return
         else:

@@ -76,8 +76,9 @@ cp .env.example .env
   from Vast.ai when Lium has no matching machine or cannot be used (for example, its
   template still names an older worker image). Vast.ai has no rental time limit: only the
   validator deletes its instances, so keep it running while a session is open. On Vast.ai the validator takes the host with the highest
-  GPU power limit, the cheapest among those, and skips hosts whose speed score shows a fault
-  and machines that were too slow for an earlier head.
+  GPU power limit, the cheapest among those, and skips hosts whose speed score shows a fault.
+  A Vast.ai machine that fails during a session or is too slow for a head is banned: the
+  validator never rents it again (`banned_machines` in the state database).
 
 Every other setting is a commented value in `validator/config.py` (validator and upload
 API) or `evaluation/config.py` (rentals). `uv run pytest tests/validator/test_config.py`
@@ -189,7 +190,7 @@ the public reference before the first win): about 35 minutes on a healthy RTX PR
 and at most `max_job_seconds` (2 h 20 min). Later evaluations reuse that reference
 measurement and measure only the new head, about 15 minutes. Each head has an hour (`HEAD_SECONDS`), counted from the
 end of the one before. A head still running then means the GPU is too slow: the validator
-deletes the pod and rents another, on Vast.ai never that machine again, and retries the
+deletes the pod and rents another, never that machine again on Vast.ai, and retries the
 head first.
 
 - An evaluation that ends without a verdict, or runs out of time, is a failed attempt.
