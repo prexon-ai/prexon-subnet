@@ -17,6 +17,7 @@ from shared.contracts import (
     Decision,
     EvaluationJob,
     EvaluationResult,
+    Measurement,
     SubmissionManifest,
 )
 from shared.datasets import DatasetEvidence, RoundContext
@@ -86,6 +87,23 @@ _MAX_RETRY_SECONDS = 3600.0
 
 def target_key(target: TargetConfig) -> str:
     return f"{target.model_id}@{target.revision}"
+
+
+def _reference_measurements(row: sqlite3.Row, incumbent: str | None) -> tuple[Measurement, ...]:
+    """A decided job's measurements of the reference `incumbent` (None: the public head), named
+    for that reference: the winner was measured either as the reference or as the candidate."""
+    job = EvaluationJob.model_validate_json(row["job"])
+    arm = "public" if incumbent is None else "incumbent"
+    if incumbent is not None and job.commitment.artifact == incumbent:
+        measured = "candidate"
+    elif job.incumbent_artifact == incumbent:
+        measured = arm
+    else:
+        return ()
+    result = EvaluationResult.model_validate_json(row["result"])
+    return tuple(
+        m.model_copy(update={"arm": arm}) for m in result.measurements if m.arm == measured
+    )
 
 
 class State:
@@ -577,6 +595,20 @@ class State:
             if submission is None:
                 raise ValueError("Queue is empty")
             target = self.profile(session["profile_id"])
+            incumbent = self.incumbent(target)
+            # The session measures each reference once: the first decided job that did.
+            reference_job = next(
+                (
+                    row["id"]
+                    for row in conn.execute(
+                        "SELECT id,job,result FROM jobs WHERE session_id=? "
+                        "AND status IN ('won','lost') ORDER BY decided_at,rowid",
+                        (session_id,),
+                    )
+                    if _reference_measurements(row, incumbent)
+                ),
+                None,
+            )
             context = (
                 RoundContext.model_validate_json(session["sampling"])
                 if session["sampling"]
@@ -591,10 +623,11 @@ class State:
                 session_id=session_id,
                 target=target,
                 commitment=submission["commitment"],
-                incumbent_artifact=self.incumbent(target),
+                incumbent_artifact=incumbent,
                 candidate_url=candidate_url,
                 public_url=public_url,
                 incumbent_url=incumbent_url,
+                reference_job=reference_job,
                 qualification_url=qualification_url,
                 deadline=min(session["deadline"], now + target.policy.max_job_seconds),
                 round_context=context,
@@ -611,6 +644,18 @@ class State:
                 "UPDATE submissions SET status='running' WHERE id=?", (job.commitment.identity,)
             )
             return job
+
+    def with_reference(self, job: EvaluationJob, result: EvaluationResult) -> EvaluationResult:
+        """The pod's result plus the reference measurement of `job.reference_job`."""
+        if job.reference_job is None:
+            return result
+        row = self.connection.execute(
+            "SELECT job,result FROM jobs WHERE id=? AND session_id=? AND status IN ('won','lost')",
+            (job.reference_job, job.session_id),
+        ).fetchone()
+        # Without it, scoring finds no reference and the evaluation is inconclusive.
+        measured = _reference_measurements(row, job.incumbent_artifact) if row else ()
+        return result.model_copy(update={"measurements": (*result.measurements, *measured)})
 
     def _status_after_failed_attempt(self, submission_id: str, max_attempts: int | None) -> str:
         """Set a head aside once its evaluations keep ending without a verdict."""

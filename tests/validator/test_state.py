@@ -2,8 +2,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from shared.contracts import Commitment, Decision, SubmissionManifest
-from tests.factories import evidence, provenance, target
+from shared.contracts import Commitment, Decision, EvaluationResult, SubmissionManifest
+from tests.factories import evidence, provenance, steps_result, target
+from validator.competition import score_evidence
 from validator.state import State
 
 
@@ -241,6 +242,39 @@ def test_a_session_evaluates_every_ready_head(tmp_path):
         s.complete_job(j, evidence(j), lost, 21602, max_attempts=3)
     assert s.next_submission(session["id"]) is None
     assert all(_status(s, head)[0] == "lost" for head in heads)
+
+
+def test_a_session_measures_each_reference_once(tmp_path):
+    s = State(tmp_path / "state.sqlite")
+    t = target()
+    for i in (1, 2, 3):
+        admit(s, t, i)
+    session = s.claim_session(t, 21600, 21600, 10, 3600)
+    requests = t.workloads[0].requests
+
+    def run(candidate):
+        j = s.create_job(session["id"], candidate_url="file:///candidate", now=21601)
+        heads = {"candidate": [candidate] * requests}
+        if j.reference_job is None:  # the pod measures the reference too
+            heads["incumbent" if j.incumbent_artifact else "public"] = [4] * requests
+        result = s.with_reference(j, steps_result(j, **heads))
+        decision = score_evidence(j, result)
+        s.complete_job(j, result, decision, 21602)
+        steps = {m.arm: m.request_steps[0] for m in result.measurements}
+        return j, steps, decision.outcome
+
+    first, steps, outcome = run(6)
+    assert first.reference_job is None and outcome == "lost"
+    second, steps, outcome = run(2)  # against the first job's public head measurement
+    assert second.reference_job == first.job_id
+    assert steps == {"candidate": 2, "public": 4} and outcome == "won"
+    # The stored record holds both heads, so a light validator re-scores it on its own.
+    (stored,) = s.connection.execute("SELECT result FROM jobs WHERE id=?", (second.job_id,))
+    assert score_evidence(second, EvaluationResult.model_validate_json(stored[0])).outcome == "won"
+    third, steps, outcome = run(3)  # against the new winner, measured as the second candidate
+    assert third.incumbent_artifact == second.commitment.artifact
+    assert third.reference_job == second.job_id
+    assert steps == {"candidate": 3, "incumbent": 2} and outcome == "lost"
 
 
 def test_timed_out_jobs_count_toward_the_limit_but_interrupted_ones_do_not(tmp_path):

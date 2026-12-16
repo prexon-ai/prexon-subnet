@@ -375,7 +375,9 @@ class Controller:
             # A result is read even after the deadline: scoring checks when it finished.
             if self.store.exists(result_key):
                 try:
-                    result = EvaluationResult.model_validate_json(self.store.read_bytes(result_key))
+                    result = self.state.with_reference(
+                        job, EvaluationResult.model_validate_json(self.store.read_bytes(result_key))
+                    )
                     decision = score_evidence(job, result)
                     self.store.write_bytes(
                         f"reports/{job.job_id}.json", result.model_dump_json().encode()

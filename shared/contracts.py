@@ -74,6 +74,9 @@ class EvaluationJob(FrozenModel):
     candidate_url: str = Field(min_length=1)
     public_url: str | None = None
     incumbent_url: str | None = None
+    # A decided job of the same session (same pod and prompts) that measured this job's
+    # reference: the pod measures the candidate alone, and the validator adds that measurement.
+    reference_job: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     qualification_url: str | None = None
     deadline: Positive
     round_context: RoundContext | None = None

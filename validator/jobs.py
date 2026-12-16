@@ -93,8 +93,8 @@ async def run_job(
         ]
         staging_started = time.perf_counter()
         for arm, url, digest in artifacts:
-            if digest is None:
-                continue
+            if digest is None or (arm != "candidate" and job.reference_job):
+                continue  # no such head, or the session has measured the reference already
             if url is None:
                 raise ValueError("Reference artifact URL missing")
             archive = directory / f"{arm}.tar.gz"

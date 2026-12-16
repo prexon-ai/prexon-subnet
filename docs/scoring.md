@@ -21,10 +21,13 @@ Each head serves one workload of [prompts](datasets.md), once, in its own engine
 | --- | --- | --- |
 | 24 | 2,000 | 512 |
 
-The engine reports the target's verify steps for every request. A job measures two heads
-on the same prompts: the new head and one reference, which is the current winner, or the
-public reference until a miner's head has won. The public reference counts as the first
-winner, but it is never paid.
+The engine reports the target's verify steps for every request. Each head is compared on
+the same prompts and GPU with one reference: the current winner, or the public reference
+until a miner's head has won. The public reference counts as the first winner, but it is
+never paid. A session measures the reference once, in its first evaluation that reaches a
+verdict, and compares every later head with that measurement; a head that wins is the
+reference from then on, with the measurement from its own evaluation. Each evaluation's
+record holds both measurements.
 
 Step counts still vary a little between runs, because batching changes the arithmetic
 where two tokens nearly tie: identical runs differ by about 0.2% overall. Concurrency

@@ -137,6 +137,10 @@ def test_worker_collects_complete_evidence_and_separate_operational_timings(tmp_
     assert result.timings.engine_startup_seconds > 0
     assert result.timings.target_staging_seconds > 0
     assert result.timings.measured_seconds > 0
+    # A session that measured the reference already: the pod measures the candidate alone.
+    again = j.model_copy(update={"reference_job": "e" * 32})
+    result = asyncio.run(run_job(again, tmp_path / "again", allow_file=True))
+    assert [m.arm for m in result.measurements] == ["candidate"], result.error_code
 
 
 @pytest.mark.parametrize("healthy", [True, False])
