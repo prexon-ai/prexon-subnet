@@ -10,8 +10,21 @@ import pytest
 
 from shared.artifacts import ArtifactStore, package_checkpoint
 from shared.checkpoints import checkpoint_schema
-from shared.contracts import Commitment, Qualification, SubmissionManifest
-from tests.factories import PrunedChainNode, evidence, make_checkpoint, provenance, target
+from shared.contracts import (
+    Commitment,
+    HeadProgress,
+    JobProgress,
+    Qualification,
+    SubmissionManifest,
+)
+from tests.factories import (
+    PrunedChainNode,
+    evidence,
+    make_checkpoint,
+    provenance,
+    public_head,
+    target,
+)
 from validator.chain import BittensorChain, ChainSnapshot
 from validator.config import (
     MAX_EVALUATION_ATTEMPTS,
@@ -46,8 +59,10 @@ class RentalBoundary:
         self.rents = []
         self.deleted = []
         self.jobs = []
+        self.avoided = []
 
-    def build_request(self, session, target):
+    def build_request(self, session, target, avoid=()):
+        self.avoided.append(list(avoid))
         return {"termination_hours": 1, "id": session["id"]}
 
     def rent(self, session_id, request):
@@ -60,7 +75,7 @@ class RentalBoundary:
     def recover(self, session_id):
         return None
 
-    def launch(self, pod_id, job, job_url, result_url):
+    def launch(self, pod_id, job, job_url, result_url, progress_url):
         self.jobs.append(job)
 
     def delete(self, pod_id):
@@ -70,6 +85,8 @@ class RentalBoundary:
 def setup_pipeline(tmp_path, t=None):
     store = ArtifactStore(str(tmp_path / "artifacts"))
     t = t or target()
+    if not store.exists(f"objects/{t.public_reference.artifact}"):
+        t = public_head(tmp_path, store, t)
     head = make_checkpoint(tmp_path / "head")
     q = Qualification(
         profile_id=t.qualification_identity,
@@ -334,7 +351,8 @@ def test_nothing_private_about_a_job_reaches_public_storage(tmp_path):
         # but never a link into private storage.
         hidden = ("file://", "wallet", "job.json")
         if "ledger" not in path.relative_to(tmp_path / "public").parts:
-            hidden += ("candidate_url", "qualification_url", "prompts", "hidden", "secret")
+            # Prompts are published only once their session is over (prompts/, not here).
+            hidden += ("candidate_url", "qualification_url", "input_ids", "hidden", "secret")
         for private in hidden:
             assert private not in text, (path.name, private)
 
@@ -387,3 +405,57 @@ def test_the_public_ledger_waits_for_the_private_backup(tmp_path, monkeypatch):
     controller.tick(21604)
     assert store.exists("state/validator.sqlite3")
     assert (tmp_path / f"public/ledger/{t.model_id}/{j.job_id}.json").exists()
+
+
+def test_a_head_out_of_time_replaces_the_gpu_and_never_rents_that_machine_again(tmp_path):
+    t = target()
+    public_head = make_checkpoint(tmp_path / "public")
+    weights = public_head / "model.safetensors"  # not a copy of the miner's head
+    weights.write_bytes(weights.read_bytes()[:-8] + b"\x01" * 8)
+    package = tmp_path / "public.tar.gz"
+    package_checkpoint(
+        public_head,
+        package,
+        target_id=t.model_id,
+        target_revision=t.revision,
+        competition_id=t.competition_id,
+        provenance=provenance(),
+    )
+    public = ArtifactStore(str(tmp_path / "artifacts")).put_file(package)
+    controller, state, store, chain, provider, t = setup_pipeline(tmp_path, target(public=public))
+    provider.status = lambda _: {"status": "RUNNING", "spend_to_date": 0, "machine_id": 7}
+    controller.tick(21600)
+    job = provider.jobs[0]
+    controller.tick(21630)  # the first head's hour starts
+    done = JobProgress(
+        job_id=job.job_id,
+        heads=(
+            HeadProgress(arm="candidate", status="done", acceptance_length=3.0),
+            HeadProgress(arm="public", status="running"),
+        ),
+    )
+    store.write_bytes(f"jobs/{job.job_id}/progress.json", done.model_dump_json().encode())
+    controller.tick(23000)  # the first head is done: the second gets a fresh hour
+    controller.tick(23000 + 3599)
+    assert not provider.deleted
+    controller.tick(23000 + 3600)  # still running: the GPU is too slow
+    assert provider.deleted == ["pod-" + job.session_id]
+    # One failed attempt, back in the queue for another GPU.
+    assert state.submissions()[0]["status"] == "ready"
+    assert controller._slow_machines() == [7]
+    controller.tick(23000 + 3600 + 300)
+    assert len(provider.rents) == 2 and provider.avoided[-1] == [7]
+
+
+def test_a_session_starts_no_evaluation_it_cannot_finish(tmp_path):
+    controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
+    provider.status = lambda _: {"status": "pending"}
+    controller.tick(21600)
+    (session,) = state.active_sessions()
+    with state.transaction() as conn:
+        end = 21630 + t.policy.max_job_seconds - 1
+        conn.execute("UPDATE sessions SET deadline=? WHERE id=?", (end, session["id"]))
+    provider.status = lambda _: {"status": "RUNNING", "spend_to_date": 0}
+    controller.tick(21630)
+    assert provider.jobs == [] and provider.deleted
+    assert state.submissions()[0]["status"] == "ready"  # first in the next session

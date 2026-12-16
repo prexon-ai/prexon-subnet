@@ -160,6 +160,27 @@ def test_requeue_command_returns_set_aside_heads_to_the_queue(
     assert row["status"] == "ready"
 
 
+def test_move_command_puts_waiting_heads_on_the_current_benchmark(
+    set_config, tmp_path, monkeypatch, capsys
+):
+    from tests.factories import write_competitions
+    from tests.validator.test_state import admit
+    from validator.state import State
+
+    current = target()
+    write_competitions(current)
+    # The same model under an earlier benchmark.
+    earlier = current.model_copy(update={"engine_version": "earlier"})
+    state_path = tmp_path / "state.sqlite"
+    state = State(state_path)
+    head = admit(state, earlier, 1)
+    state.close()
+    run_validator(set_config, monkeypatch, tmp_path, "--move-waiting", STATE_PATH=state_path)
+    assert capsys.readouterr().out.strip() == "Moved 1 submission(s) to the current benchmark"
+    row = next(r for r in State(state_path).submissions() if r["id"] == head.identity)
+    assert (row["profile_id"], row["status"]) == (current.identity, "ready")
+
+
 def test_check_config_runs_without_env_files_from_any_directory(
     set_config, tmp_path, monkeypatch, capsys
 ):

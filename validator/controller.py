@@ -14,7 +14,7 @@ from evaluation.config import DATASET_CACHE
 from evaluation.datasets.sampling import select_round, validate_plan
 from evaluation.lium_api import FAILED_POD_STATUSES, RentalRefused
 from shared.artifacts import ArtifactStore
-from shared.contracts import EvaluationResult, Qualification
+from shared.contracts import EvaluationResult, HeadProgress, JobProgress, Qualification
 from shared.datasets import RoundContext, RoundPlan
 from shared.targets import TargetConfig
 from shared.uploads import UploadPolicy, UploadTarget
@@ -24,6 +24,7 @@ from validator.competition import emission_weights, score_evidence
 from validator.config import (
     BURN_UID,
     EARLY_QUEUE_DEPTH,
+    HEAD_SECONDS,
     MAX_EVALUATION_ATTEMPTS,
     NETUID,
     NETWORK,
@@ -34,14 +35,13 @@ from validator.config import (
     S3_SECRET_ACCESS_KEY,
     SCHEDULE_SECONDS,
     SESSION_MAX_COST,
-    SESSION_MAX_SUBMISSIONS,
     SESSION_RETRY_SECONDS,
     SESSION_SECONDS,
     UPLOAD_POLICY_PATH,
 )
 from validator.dashboard import publish_snapshot
 from validator.history import publish_history
-from validator.ledger import publish_ledger
+from validator.ledger import publish_ledger, publish_prompts
 from validator.publication import publish_winners
 from validator.state import State
 from validator.submissions import admit_commitment
@@ -51,8 +51,7 @@ log = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from validator.admission import AdmissionService
     from validator.chain import BittensorChain
-    from validator.providers.lium import LiumProvider
-    from validator.providers.vast import VastProvider
+    from validator.providers.fallback import FallbackProvider
     from validator.publication import PublicationService
 
 
@@ -63,7 +62,7 @@ class Controller:
         state: State,
         store: ArtifactStore,
         chain: BittensorChain,
-        provider: LiumProvider | VastProvider | None,
+        provider: FallbackProvider | None,
         *,
         admission: AdmissionService | None = None,
         publications: PublicationService | None = None,
@@ -77,6 +76,10 @@ class Controller:
             secret_key=S3_SECRET_ACCESS_KEY,
         )
         self.snapshot = ChainSnapshot(block=0, commitments=())
+        # Each running head's progress by submission, as its worker last reported it.
+        self.progress: dict[str, tuple[HeadProgress, ...]] = {}
+        # By session: the running job, how many of its heads were done, and since when.
+        self.head_clocks: dict[str, tuple[str, int, float]] = {}
         if targets:
             context = json.dumps({"network": NETWORK, "netuid": NETUID}, sort_keys=True)
             previous = state.metadata("chain_context")
@@ -99,6 +102,7 @@ class Controller:
 
     def tick(self, now: float) -> None:
         scan_ok = False
+        self.progress = {}
         self.state.touch_models(self.targets, now)
         if self.targets or self.state.metadata("chain_initialized"):
             try:
@@ -232,7 +236,8 @@ class Controller:
             public = (self.state, self.public_store, self.targets, owners)
             try:
                 publish_snapshot(*public, weights, now, self.snapshot.block)
-                publish_history(*public, now, self.snapshot.block)
+                publish_prompts(self.state, self.store, self.public_store, now)
+                publish_history(*public, now, self.snapshot.block, self.progress)
                 # Only decisions already in the private backup may appear in the public ledger.
                 if backed_up:
                     publish_ledger(self.state, self.public_store, self.targets, now)
@@ -267,6 +272,7 @@ class Controller:
         if self.provider is None:
             raise RuntimeError("A provider is required to reconcile recorded rentals")
         self.state.request_stop(session["id"])
+        self.head_clocks.pop(session["id"], None)
         if session["pod_id"]:
             self.provider.delete(session["pod_id"])
         elif session["request"]:
@@ -279,6 +285,9 @@ class Controller:
                 if now < session["deadline"] + hours * 3600 + 60:
                     return  # Keep ownership until an ambiguous rental's provider TTL has elapsed.
         self.state.finish_session(session["id"], now)
+
+    def _slow_machines(self) -> list[int]:
+        return [int(m) for m in json.loads(self.state.metadata("slow_machines") or "[]")]
 
     def _advance(self, session: dict[str, Any], now: float) -> None:
         if self.provider is None:
@@ -320,7 +329,7 @@ class Controller:
             self.state.set_sampling(session["id"], context, digest)
             session = self.state.session(session["id"])
         if session["request"] is None:
-            request = self.provider.build_request(session, target)
+            request = self.provider.build_request(session, target, avoid=self._slow_machines())
             self.state.set_request(session["id"], request)
             session = self.state.session(session["id"])
         if session["pod_id"] is None:
@@ -388,16 +397,34 @@ class Controller:
                     if decision.outcome == "inconclusive":
                         self.stop_session(session, now)
                     return
-            if now >= job.deadline:
-                # The whole job budget passed without a result: one failed attempt.
+            try:
+                progress = JobProgress.model_validate_json(
+                    self.store.read_bytes(f"jobs/{job.job_id}/progress.json", max_bytes=64 * 1024)
+                )
+                if progress.job_id == job.job_id:
+                    self.progress[job.commitment.identity] = progress.heads
+            except Exception:
+                pass  # None yet, or unreadable: the dashboard just shows no per-head progress.
+            heads = self.progress.get(job.commitment.identity, ())
+            done = sum(head.status == "done" for head in heads)
+            clock = self.head_clocks.get(session["id"])
+            if clock is None or clock[0] != job.job_id or done > clock[1]:
+                clock = self.head_clocks[session["id"]] = (job.job_id, done, now)
+            if now >= min(job.deadline, clock[2] + HEAD_SECONDS):
+                # Out of time without a result: one failed attempt, and a GPU too slow to keep.
                 outcome = self.state.timeout_job(job, max_attempts=MAX_EVALUATION_ATTEMPTS)
                 if outcome == "stalled":
                     log.warning("submission_stalled submission=%s", job.commitment.identity)
+                if pod.get("machine_id") is not None:
+                    slow = {*self._slow_machines(), int(pod["machine_id"])}
+                    self.state.set_metadata("slow_machines", json.dumps(sorted(slow)))
+                    log.warning("slow_machine machine=%s job=%s", pod["machine_id"], job.job_id)
                 self.stop_session(session, now)
                 return
         else:
-            submission = self.state.next_submission(session["id"], limit=SESSION_MAX_SUBMISSIONS)
-            if submission is None:
+            submission = self.state.next_submission(session["id"])
+            # Too little time left for a whole evaluation: the rest go first in the next session.
+            if submission is None or session["deadline"] - now < target.policy.max_job_seconds:
                 self.stop_session(session, now)
                 return
             expiry = max(60, min(7 * 86400, int(session["deadline"] - now + 60)))
@@ -445,4 +472,5 @@ class Controller:
             job,
             self.store.url(f"jobs/{job.job_id}/job.json", expires=expiry),
             self.store.url(f"jobs/{job.job_id}/result.json", write=True, expires=expiry),
+            self.store.url(f"jobs/{job.job_id}/progress.json", write=True, expires=expiry),
         )

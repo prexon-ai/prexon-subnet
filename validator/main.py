@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from evaluation.config import GPU_PROVIDER, LIUM_API_KEY, VAST_API_KEY
+from evaluation.config import LIUM_API_KEY, VAST_API_KEY
 from shared.artifacts import ArtifactStore, extract_package
 from shared.checkpoints import sha256_file
 from shared.contracts import Qualification
@@ -66,6 +66,12 @@ def main() -> None:
         "--requeue-stalled",
         action="store_true",
         help="Return submissions set aside after repeated failed evaluations to the queue",
+    )
+    parser.add_argument(
+        "--move-waiting",
+        action="store_true",
+        help="After a benchmark change, evaluate waiting and set-aside submissions on the "
+        "current benchmark, with fresh attempts (stop the validator first)",
     )
     args = parser.parse_args()
     competitions = load_competitions()
@@ -140,7 +146,7 @@ def main() -> None:
         }:
             logger.setLevel(logging.NOTSET)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if not args.full and not args.requeue_stalled:
+    if not args.full and not args.requeue_stalled and not args.move_waiting:
         from validator.ledger import fetch_public, run_light
 
         if NETUID == 0:
@@ -174,6 +180,9 @@ def main() -> None:
             if args.requeue_stalled:
                 print(f"Requeued {state.requeue_stalled()} stalled submission(s)")
                 return
+            if args.move_waiting:
+                print(f"Moved {state.move_waiting(targets)} submission(s) to the current benchmark")
+                return
             has_chain = bool(targets or state.metadata("chain_context"))
             if has_chain and NETUID == 0:
                 raise ValueError("Set PREXON_NETUID in .env before enabling models")
@@ -188,19 +197,19 @@ def main() -> None:
                     raise ValueError("Live targets require three separate Hippius S3 stores")
                 if not PUBLIC_ARTIFACT_BASE_URL:
                     raise ValueError("Live targets require a public Hippius release base URL")
-            provider: LiumProvider | VastProvider | None = None
+            provider: FallbackProvider | None = None
             if targets or state.active_sessions():
+                from validator.providers.fallback import FallbackProvider
                 from validator.providers.lium import LiumProvider
                 from validator.providers.vast import VastProvider
 
                 if not store.bucket:
                     raise ValueError("GPU workers require S3-compatible artifact storage")
-                if GPU_PROVIDER == "vast":
-                    provider = VastProvider(VAST_API_KEY, SESSION_MAX_COST)
-                elif GPU_PROVIDER == "lium":
-                    provider = LiumProvider(LIUM_API_KEY, SESSION_MAX_COST)
-                else:
-                    raise ValueError(f"GPU_PROVIDER must be lium or vast, not {GPU_PROVIDER!r}")
+                # Lium first, Vast.ai when Lium has no machine: each only if its key is set.
+                provider = FallbackProvider(
+                    LiumProvider(LIUM_API_KEY, SESSION_MAX_COST) if LIUM_API_KEY else None,
+                    VastProvider(VAST_API_KEY, SESSION_MAX_COST) if VAST_API_KEY else None,
+                )
             admission = None if args.once else AdmissionService()
             publications = None if args.once else PublicationService()
             controller = Controller(

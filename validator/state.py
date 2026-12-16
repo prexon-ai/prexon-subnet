@@ -526,15 +526,9 @@ class State:
                 "UPDATE sessions SET state='finished',finished_at=? WHERE id=?", (now, session_id)
             )
 
-    def next_submission(self, session_id: str, limit: int | None = None) -> dict[str, Any] | None:
-        """The session's next head, or None once it has started `limit` of them."""
+    def next_submission(self, session_id: str) -> dict[str, Any] | None:
+        """The session's next head, or None once all of them are done."""
         session = self.session(session_id)
-        if limit is not None:
-            started = self.connection.execute(
-                "SELECT COUNT(*) FROM jobs WHERE session_id=?", (session_id,)
-            ).fetchone()[0]
-            if started >= limit:
-                return None
         if session["cutoff_block"] is None:
             row = self._oldest_ready(self.profile(session["profile_id"]))
         else:
@@ -655,6 +649,31 @@ class State:
                     "UPDATE submissions SET status='ready',reason=NULL WHERE status='stalled'"
                 ).rowcount
             )
+
+    def move_waiting(self, targets: tuple[TargetConfig, ...]) -> int:
+        """Operator action after a benchmark change: the waiting and set-aside heads of each
+        model, still on an older profile, are evaluated on its current one with fresh attempts."""
+        moved = 0
+        with self.transaction() as conn:
+            for target in targets:
+                self.register_target(target)
+                older = (
+                    "SELECT s.id FROM submissions s JOIN profiles p ON p.id=s.profile_id "
+                    "WHERE p.model_id=? AND p.revision=? AND s.profile_id!=? "
+                    "AND s.status IN ('ready','stalled')"
+                )
+                key = (target.model_id, target.revision, target.identity)
+                conn.execute(
+                    "UPDATE jobs SET status='retired' WHERE status IN ('inconclusive','timed_out') "
+                    f"AND submission_id IN ({older})",
+                    key,
+                )
+                moved += conn.execute(
+                    "UPDATE submissions SET profile_id=?,status='ready',reason=NULL "
+                    f"WHERE id IN ({older})",
+                    (target.identity, *key),
+                ).rowcount
+        return moved
 
     def complete_job(
         self,
@@ -877,12 +896,17 @@ class State:
         return {row[0].removeprefix("model_period:"): json.loads(row[1]) for row in rows}
 
     def models(self) -> list[TargetConfig]:
-        """The latest registered profile of every model the validator has run."""
-        latest: dict[str, TargetConfig] = {}
-        for row in self.connection.execute("SELECT config FROM profiles ORDER BY rowid"):
-            target = TargetConfig.model_validate_json(row[0])
-            latest[target_key(target)] = target
-        return list(latest.values())
+        """The latest registered profile of every model the validator has run.
+
+        Only the latest is parsed: profiles of the retired timed method no longer load.
+        """
+        latest = {
+            (model, revision): config
+            for model, revision, config in self.connection.execute(
+                "SELECT model_id,revision,config FROM profiles ORDER BY rowid"
+            )
+        }
+        return [TargetConfig.model_validate_json(config) for config in latest.values()]
 
     def queue_rows(self, target: TargetConfig) -> list[dict[str, Any]]:
         """A model's waiting heads: the one on the GPU first, then in evaluation order."""
@@ -902,11 +926,24 @@ class State:
         return [
             dict(row)
             for row in self.connection.execute(
-                "SELECT s.id,s.commitment,s.status,s.submitted_at,j.decision,j.decided_at "
+                "SELECT s.id,s.commitment,s.status,s.submitted_at,j.job,j.decision,j.decided_at "
                 "FROM submissions s JOIN profiles p ON p.id=s.profile_id "
                 "JOIN jobs j ON j.submission_id=s.id AND j.status=s.status "
                 "WHERE p.model_id=? AND p.revision=? AND s.status IN ('won','lost')",
                 (target.model_id, target.revision),
+            )
+        ]
+
+    def finished_plans(self) -> list[tuple[str, str]]:
+        """The prompt plans of finished sessions that ran an evaluation, each with its
+        session's seed (what prexon-evaluate --seed takes), oldest first."""
+        return [
+            (str(row[0]), RoundContext.model_validate_json(row[1]).seed(str(row[2])))
+            for row in self.connection.execute(
+                "SELECT dataset_plan_digest,sampling,profile_id FROM sessions s "
+                "WHERE state='finished' "
+                "AND dataset_plan_digest IS NOT NULL "
+                "AND EXISTS (SELECT 1 FROM jobs j WHERE j.session_id=s.id) ORDER BY finished_at"
             )
         ]
 

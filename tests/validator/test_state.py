@@ -229,19 +229,18 @@ def test_head_is_set_aside_after_repeated_unusable_evaluations(tmp_path):
     assert s.next_submission(session["id"])["commitment"] == second
 
 
-def test_a_session_evaluates_at_most_its_limit_and_leaves_the_rest_ready(tmp_path):
+def test_a_session_evaluates_every_ready_head(tmp_path):
     s = State(tmp_path / "state.sqlite")
     t = target()
     heads = [admit(s, t, i) for i in (1, 2, 3)]
     session = s.claim_session(t, 21600, 21600, 10, 3600)
-    for head in heads[:2]:
-        assert s.next_submission(session["id"], limit=2)["commitment"] == head
+    for head in heads:
+        assert s.next_submission(session["id"])["commitment"] == head
         j = s.create_job(session["id"], candidate_url="file:///candidate", now=21601)
         lost = Decision(outcome="lost", reason="insufficient_confident_improvement")
         s.complete_job(j, evidence(j), lost, 21602, max_attempts=3)
-    assert s.next_submission(session["id"], limit=2) is None
-    # The oldest two were evaluated; the third waits, untried, for the next session.
-    assert _status(s, heads[2])[0] == "ready"
+    assert s.next_submission(session["id"]) is None
+    assert all(_status(s, head)[0] == "lost" for head in heads)
 
 
 def test_timed_out_jobs_count_toward_the_limit_but_interrupted_ones_do_not(tmp_path):
@@ -307,6 +306,34 @@ def test_requeued_heads_get_a_fresh_set_of_attempts(tmp_path):
     assert _status(s, head) == ("ready", None)
     fail_once(21620)
     assert _status(s, head)[0] == "ready"
+
+
+def test_waiting_heads_move_to_the_current_benchmark_with_fresh_attempts(tmp_path):
+    s = State(tmp_path / "state.sqlite")
+    old = target()
+    stalled, waiting = admit(s, old, 1), admit(s, old, 2)
+    unusable = Decision(outcome="inconclusive", reason="hardware_or_runtime_mismatch")
+    for now in (21600, 21610):
+        session = s.claim_session(old, now, 21600, 10, 3600)
+        j = s.create_job(session["id"], candidate_url="file:///candidate", now=now + 1)
+        s.complete_job(j, evidence(j), unusable, now + 2, max_attempts=2)
+        s.finish_session(session["id"], now + 3)
+    assert [_status(s, h)[0] for h in (stalled, waiting)] == ["stalled", "ready"]
+    new = old.model_copy(update={"policy": old.policy.model_copy(update={"confidence": 0.9})})
+    assert new.identity != old.identity
+    # Until moved, the old profile is drained first and the new one starts no session.
+    assert s.claim_session(new, 21700, 21600, 10, 3600) is None
+    assert s.move_waiting((new,)) == 2
+    assert s.move_waiting((new,)) == 0
+    assert {(r["profile_id"], r["status"]) for r in s.submissions()} == {(new.identity, "ready")}
+    assert s.pending_profiles((new,)) == [new]
+    session = s.claim_session(new, 21700, 21600, 10, 3600)
+    assert session is not None
+    # The old method's failures no longer count against the moved head.
+    j = s.create_job(session["id"], candidate_url="file:///candidate", now=21701)
+    assert j.commitment.identity == stalled.identity
+    s.complete_job(j, evidence(j), unusable, 21702, max_attempts=2)
+    assert _status(s, stalled)[0] == "ready"
 
 
 def test_sessions_that_never_rented_retry_at_the_first_wait(tmp_path):

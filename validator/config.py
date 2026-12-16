@@ -34,12 +34,17 @@ POLL_SECONDS = 30
 # time, with durable first discovery as fallback; retries keep it.
 SCHEDULE_SECONDS = 21600
 EARLY_QUEUE_DEPTH = 10
-# A session evaluates at most this many heads, oldest first; the rest wait for the next.
-SESSION_MAX_SUBMISSIONS = 10
-# Lium ends the rental after this even if the validator is gone. A session normally ends
-# sooner, when its heads are done; this leaves each head its whole max_job_seconds.
+# A session evaluates every head ready when it starts, oldest first, with no head limit. It
+# ends after SESSION_SECONDS (Lium also ends the rental then, even if the validator is gone)
+# or once its rental has cost SESSION_MAX_COST, and starts an evaluation only while a whole
+# max_job_seconds is left. Heads it did not reach or cut short go first in the next session.
 SESSION_SECONDS = 86400
 SESSION_MAX_COST = 100
+# Each head of an acceptance job gets this long, counted from the end of the one before (the
+# first from the job's start; a head with almost no accepted tokens takes ~50 min on a healthy
+# GPU). A head still running then means the GPU is too slow: the session ends and the next one
+# rents another machine, on Vast.ai never that one again.
+HEAD_SECONDS = 3600
 # After a session without a verdict, wait before renting again (doubles per failed
 # rental, up to one hour).
 SESSION_RETRY_SECONDS = 300
