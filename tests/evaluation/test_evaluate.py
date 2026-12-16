@@ -75,7 +75,7 @@ def test_local_head_is_frozen_while_training_can_update_original_export(tmp_path
     assert loaded_hashes == [original_hash] * 6  # including the warm-up engine
 
 
-def test_first_engine_runs_every_workload_untimed_before_the_opening_anchor(
+def test_both_reference_engines_run_every_workload_untimed_before_their_anchors(
     tmp_path, pod, monkeypatch
 ):
     head, snapshot, calls = pod
@@ -98,7 +98,7 @@ def test_first_engine_runs_every_workload_untimed_before_the_opening_anchor(
     report = asyncio.run(evaluate(target(), head, tmp_path / "logs"))
     names = [w.name for w in target().workloads]
     assert [w for log, w in seen if log == "reference-before.log"] == names + names
-    assert [w for log, w in seen if log == "reference-after.log"] == names
+    assert [w for log, w in seen if log == "reference-after.log"] == names + names
     assert len(report.reference_before) == len(names)
     assert len(report.measurements) == 2 * target().policy.repeats * len(names)
 
@@ -299,7 +299,9 @@ def test_a_timed_pass_that_compiles_is_run_again_once(tmp_path, pod, monkeypatch
 
 def test_a_pass_that_compiles_again_on_its_rerun_is_inconclusive(tmp_path, pod, monkeypatch):
     head, snapshot, calls = pod
-    compiling_engines(monkeypatch, {("reference-after.log", "high"): 2})
+    # One compilation can happen in the untimed symmetric warm-up; both timed
+    # passes must still compile for the session to become inconclusive.
+    compiling_engines(monkeypatch, {("reference-after.log", "high"): 3})
     report = asyncio.run(evaluate(target(), head, tmp_path / "logs"))
     assert report.status == "inconclusive"
     assert report.error_code == "KernelsStillCompiling"

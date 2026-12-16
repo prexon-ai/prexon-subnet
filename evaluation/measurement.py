@@ -230,6 +230,14 @@ async def measure_configurations(
                     for w in measured_target.workloads:
                         measurements.append(await timed(engine, w, repeat, arm))
         async with prepared(None, "reference-after.log") as engine:
+            # Match reference-before's untimed pass on the same server. The drift
+            # gate must compare equally prepared target measurements.
+            warmup = time.perf_counter()
+            for w in measured_target.workloads:
+                await engine.measure(w, 0, "target")
+            timings["warmup_seconds"] = (
+                timings.get("warmup_seconds", 0) + time.perf_counter() - warmup
+            )
             for w in measured_target.workloads:
                 measure = await timed(engine, w, 0, "target")
                 after.append(measure.throughput)
