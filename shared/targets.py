@@ -59,13 +59,11 @@ DEFAULT_BUCKETS = (
     LengthBucket(name="medium", min_tokens=513, max_tokens=2048),
     LengthBucket(name="long", min_tokens=2049, max_tokens=6144),
 )
-# Percent of a round's prompts per category and length. Long prompts all come from chat
-# and maths prompts are all short: coding questions are almost never long, and maths
-# problems rarely pass 512 tokens.
+# Percent of a round's prompts per category and length.
 DEFAULT_MIX: dict[str, dict[str, float]] = {
-    "chat": {"short": 10, "medium": 10, "long": 30},
-    "code": {"short": 10, "medium": 20},
-    "math": {"short": 20},
+    "chat": {"short": 15, "medium": 15, "long": 20},
+    "code": {"short": 10, "medium": 10, "long": 10},
+    "math": {"short": 7, "medium": 7, "long": 6},
 }
 
 
@@ -77,22 +75,26 @@ def validate_buckets(buckets: tuple[LengthBucket, ...]) -> None:
         raise ValueError("Input length buckets must not overlap")
 
 
-class DatasetSource(FrozenModel):
-    """A pinned public dataset whose questions go into a competition's prompt bank."""
+class DatasetPool(FrozenModel):
+    """A pinned Hugging Face dataset that one category's prompts are drawn from at random."""
 
-    kind: Literal["wildchat", "code", "math", "document"]
     category: Name
-    repo_id: str = Field(min_length=1)
+    repo_id: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
     revision: Revision
-    subset: str | None = None
-    splits: tuple[str, ...] = ("train",)
+    # Every parquet file under these folders can be drawn; a round downloads a few at random.
+    folders: tuple[str, ...] = Field(min_length=1)
+    column: str = Field(default="text", min_length=1)
+    files_per_round: int = Field(default=1, ge=1, le=16)
+    # "prose" keeps pages that are mostly sentences; "code" drops minified and data files
+    # and shows each file to the model as a code block.
+    filter: Literal["prose", "code"] = "prose"
 
 
 class DatasetConfig(FrozenModel):
-    # The prompt bank: the hash `prexon-evaluate prepare-datasets` prints for this recipe.
-    manifest: Digest
-    # The recipe the bank is built from, with the competition's model and revision.
-    sources: tuple[DatasetSource, ...] = ()
+    # Each round's prompts are random rows of these datasets, each under a request drawn from
+    # its category's list ("Explain what this code does.").
+    pools: tuple[DatasetPool, ...] = Field(min_length=1)
+    requests: dict[Name, tuple[str, ...]]
     chat_template_kwargs: dict[str, str | bool | int] = {}
     buckets: tuple[LengthBucket, ...] = DEFAULT_BUCKETS
     # Percent of each round's prompts per category and length bucket; adds up to 100.
@@ -109,7 +111,19 @@ class DatasetConfig(FrozenModel):
         names = {b.name for b in self.buckets}
         if any(set(lengths) - names for lengths in self.mix.values()):
             raise ValueError("Dataset mix names an unknown length bucket")
+        categories = [pool.category for pool in self.pools]
+        if len(categories) != len(set(categories)) or set(categories) != set(self.mix):
+            raise ValueError("Give exactly one dataset pool for each category of the mix")
+        if set(self.requests) != set(self.mix) or not all(
+            requests and all(r.strip() for r in requests) for requests in self.requests.values()
+        ):
+            raise ValueError("Give each category of the mix a nonempty list of requests")
         return self
+
+    @property
+    def digest(self) -> str:
+        """What a round plan and its evidence name: the hash of these settings."""
+        return identity(self)
 
 
 class Workload(FrozenModel):
@@ -117,10 +131,8 @@ class Workload(FrozenModel):
     concurrency: int = Field(ge=1)
     requests: int = Field(ge=1)
     output_tokens: int = Field(ge=1)
-    weight: Positive
     prompts: tuple[str, ...] = ()
     input_ids: tuple[tuple[Annotated[int, Field(ge=0)], ...], ...] = ()
-    max_p95_latency_seconds: Positive | None = None
 
     @model_validator(mode="after")
     def sufficient_requests(self) -> Workload:
@@ -132,22 +144,12 @@ class Workload(FrozenModel):
 
 
 class Policy(FrozenModel):
+    # A head wins when, with this confidence, it needs more than this margin fewer target
+    # verify steps per prompt than the reference head.
     improvement_margin: float = Field(default=0.015, ge=0, lt=1)
     confidence: float = Field(default=0.95, gt=0.5, lt=1)
-    max_regression: float = Field(default=0.05, ge=0, lt=1)
-    max_reference_drift: float = Field(default=0.05, ge=0, lt=1)
-    # Competitions need 3 or more (load_competitions); 1 is for development smoke runs.
-    repeats: int = Field(default=5, ge=1, le=100)
     max_checkpoint_bytes: int = Field(default=4 * 1024**3, ge=1024)
     max_job_seconds: int = Field(default=7200, ge=60)
-
-    @model_validator(mode="before")
-    @classmethod
-    def drop_retired(cls, data: Any) -> Any:
-        # Older job records (state database, public ledger) carry the retired per-engine warm-up.
-        if isinstance(data, dict) and "warmup_requests" in data:
-            return {k: v for k, v in data.items() if k != "warmup_requests"}
-        return data
 
 
 class PublicReference(FrozenModel):
@@ -204,10 +206,11 @@ class TargetConfig(FrozenModel):
 
     @model_validator(mode="after")
     def valid_profile(self) -> TargetConfig:
-        if abs(sum(w.weight for w in self.workloads) - 1) > 1e-9:
-            raise ValueError("Workload weights must sum to 1")
-        if len({w.name for w in self.workloads}) != len(self.workloads):
-            raise ValueError("Workload names must be unique")
+        # Every head serves the same prompts once, and is compared prompt by prompt.
+        if len(self.workloads) != 1 or self.workloads[0].requests < 2:
+            raise ValueError("A competition has one workload of two or more requests")
+        if self.public_reference is None:
+            raise ValueError("A competition needs a public reference head")
         if not self.methods or len(set(self.methods)) != len(self.methods):
             raise ValueError("Specify unique supported speculative methods")
         if any(
@@ -269,15 +272,11 @@ def merge(shared: dict[str, Any], own: dict[str, Any]) -> dict[str, Any]:
 def load_competitions() -> tuple[TargetConfig, ...]:
     """Every competition in competitions/, active or not, in file name order."""
     shared = json.loads((COMPETITIONS_DIR / "shared.json").read_text())
-    competitions = tuple(
+    return tuple(
         TargetConfig.model_validate(merge(shared, json.loads(path.read_text())))
         for path in sorted(COMPETITIONS_DIR.glob("*.json"))
         if path.name != "shared.json"
     )
-    for competition in competitions:
-        if competition.policy.repeats < 3:
-            raise ValueError(f"{competition.model_id}: competitions need at least 3 repeats")
-    return competitions
 
 
 def find_competition(model_id: str) -> TargetConfig:

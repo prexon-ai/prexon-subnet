@@ -83,9 +83,11 @@ class EvaluationJob(FrozenModel):
 
 
 class Measurement(FrozenModel):
+    """One head's pass over a workload. Only the verify steps are scored; time and latency
+    describe the machine and are reported for information."""
+
     workload: str
-    repeat: int = Field(ge=0)
-    arm: Literal["target", "candidate", "public", "incumbent"]
+    arm: Literal["candidate", "public", "incumbent"]
     output_tokens: int = Field(ge=1)
     expected_tokens: int = Field(ge=1)
     elapsed_seconds: Positive
@@ -93,6 +95,8 @@ class Measurement(FrozenModel):
     accepted_tokens: int | None = Field(default=None, ge=0)
     drafted_tokens: int | None = Field(default=None, ge=0)
     verify_steps: int | None = Field(default=None, ge=1)
+    # The target's verify steps for each request, in request order.
+    request_steps: tuple[Annotated[int, Field(ge=1)], ...] = ()
 
     @property
     def throughput(self) -> float:
@@ -112,8 +116,6 @@ class ExecutionTimings(FrozenModel):
     artifact_staging_seconds: float = Field(default=0, ge=0)
     target_staging_seconds: float = Field(default=0, ge=0)
     engine_startup_seconds: float = Field(default=0, ge=0)
-    warmup_seconds: float = Field(default=0, ge=0)
-    reference_anchor_seconds: float = Field(default=0, ge=0)
     measured_seconds: float = Field(default=0, ge=0)
     total_seconds: float = Field(default=0, ge=0)
 
@@ -122,13 +124,9 @@ class BenchmarkEvidence(FrozenModel):
     schema_version: Literal[1] = 1
     status: Literal["complete", "inconclusive"]
     measurements: tuple[Measurement, ...] = ()
-    correctness_passed: bool = False
-    reference_correctness_passed: bool = False
     qualification_passed: bool = False
     hardware: HardwareEvidence | None = None
     timings: ExecutionTimings | None = None
-    reference_before: tuple[Positive, ...] = ()
-    reference_after: tuple[Positive, ...] = ()
     started_at: Positive
     finished_at: Positive
     error_code: str | None = None
@@ -228,6 +226,20 @@ class PublicWinner(FrozenModel):
     published_at: float | None = None
 
 
+class HeadProgress(FrozenModel):
+    """One head of a running acceptance job, as the worker reports it between heads."""
+
+    arm: Literal["candidate", "public", "incumbent"]
+    status: Literal["waiting", "running", "done"]
+    # Tokens per verify step, once the head is done.
+    acceptance_length: Positive | None = None
+
+
+class JobProgress(FrozenModel):
+    job_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    heads: tuple[HeadProgress, ...] = Field(max_length=3)
+
+
 class QueuedSubmission(FrozenModel):
     """A head waiting for evaluation. Its checkpoint stays private."""
 
@@ -236,6 +248,7 @@ class QueuedSubmission(FrozenModel):
     uid: int
     submitted_at: float
     status: Literal["evaluating", "waiting"]
+    heads: tuple[HeadProgress, ...] = ()
 
 
 class EvaluatedSubmission(FrozenModel):
@@ -247,15 +260,19 @@ class EvaluatedSubmission(FrozenModel):
     submitted_at: float
     evaluated_at: float
     crowned: bool
-    # Throughput relative to target-only decoding; absent when no score was measured.
+    # Its acceptance length: output tokens per target verify step (the target alone makes 1).
+    # Absent when no score was measured.
     speedup: float | None = None
-    # The speedup it had to beat, measured in the same evaluation: the faster of the
-    # incumbent and the public reference, or 1 when neither beat target-only decoding.
-    # Absent, like the speedup, when no score was measured.
+    # The reference head's acceptance length on the same prompts: the winner's, or the
+    # public head's before the first win. Absent, like the speedup, when nothing was measured.
     previous_best: float | None = None
     # Share of the model's emissions it receives now.
     share: Annotated[float, Field(ge=0, le=1)] = 0
     checkpoint_url: str | None = None
+    # The block whose hash seeded its session's prompts, and the prompts themselves once
+    # that session is over.
+    seed_block: int | None = None
+    prompts_url: str | None = None
 
 
 class ModelSummary(FrozenModel):

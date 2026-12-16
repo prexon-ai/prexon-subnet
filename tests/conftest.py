@@ -67,6 +67,44 @@ def local_config(set_config, tmp_path, tmp_path_factory, monkeypatch):
     )
 
 
+class Tokenizer:
+    """One token per character of the messages, so a prompt's tokens spell its text."""
+
+    def apply_chat_template(self, messages, **kwargs):
+        import json
+
+        assert kwargs == {"tokenize": True, "add_generation_prompt": True, "return_dict": False}
+        return [ord(c) for c in json.dumps(messages, sort_keys=True)]
+
+
+@pytest.fixture(autouse=True)
+def fake_hub(monkeypatch):
+    """Datasets come from `<cache>/hub/<repo>/<file>` and the tokenizer is the one above:
+    no test reaches Hugging Face."""
+    from pathlib import Path
+
+    def list_files(pool, cache):
+        root = Path(cache) / "hub" / pool.repo_id
+        found = sorted(
+            str(p.relative_to(root))
+            for folder in pool.folders
+            for p in (root / folder).rglob("*.parquet")
+        )
+        if not found:
+            raise ValueError(f"No parquet files in {pool.repo_id}")
+        return found
+
+    def fetch(pool, file, directory):
+        path = Path(directory).parent / "hub" / pool.repo_id / file
+        if not path.exists():
+            raise FileNotFoundError(path)
+        return path
+
+    monkeypatch.setattr("evaluation.datasets.draws.list_files", list_files)
+    monkeypatch.setattr("evaluation.datasets.draws.fetch", fetch)
+    monkeypatch.setattr("evaluation.datasets.draws.load_tokenizer", lambda target: Tokenizer())
+
+
 @pytest.fixture
 def pod(tmp_path, monkeypatch):
     from shared.contracts import HardwareEvidence, Measurement
@@ -96,25 +134,24 @@ def pod(tmp_path, monkeypatch):
         calls.append((draft, log_path, kwargs))
 
         class Engine:
-            async def measure(self, workload, repeat, arm):
-                speed = {"target": 10, "candidate": 20, "public": 18, "incumbent": 19}[arm]
+            async def measure(self, workload, arm):
+                steps = 4 if arm == "candidate" else 5
                 budget = workload.requests * workload.output_tokens
                 return Measurement(
                     workload=workload.name,
-                    repeat=repeat,
                     arm=arm,
                     output_tokens=budget,
                     expected_tokens=budget,
-                    elapsed_seconds=budget / speed,
+                    elapsed_seconds=budget / 20,
                     p95_latency_seconds=1,
-                    accepted_tokens=8 if draft else None,
-                    drafted_tokens=12 if draft else None,
-                    verify_steps=4 if draft else None,
+                    accepted_tokens=8,
+                    drafted_tokens=12,
+                    verify_steps=steps * workload.requests,
+                    request_steps=(steps,) * workload.requests,
                 )
 
         yield Engine()
 
     monkeypatch.setattr("evaluation.measurement.launch_server", server)
     monkeypatch.setattr("evaluation.measurement.recording", lambda _: nullcontext())
-    monkeypatch.setattr("evaluation.measurement.kernel_files", set)
     return checkpoint, snapshot, calls

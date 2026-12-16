@@ -131,7 +131,7 @@ def uncertain_cleanup(rental, monkeypatch):
 
 def test_rental_transfers_same_profile_returns_evidence_and_deletes_pod(rental):
     lium, config, head, output, calls, _, _ = rental
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.score == pytest.approx(2)
     assert report.authoritative is False
     assert report.backend == "lium"
@@ -142,7 +142,7 @@ def test_rental_transfers_same_profile_returns_evidence_and_deletes_pod(rental):
     journal = json.loads(output.with_suffix(".lium.json").read_text())
     assert '"api_key"' not in json.dumps(journal)
     assert journal["phase"] == "finished"
-    again = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    again = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert again.execution_id == report.execution_id
     assert calls.count("rent") == 1
 
@@ -167,7 +167,7 @@ def test_a_failed_status_request_does_not_end_the_rental(rental, monkeypatch):
         return answer(self, pod_id)
 
     monkeypatch.setattr(provider, "status", flaky)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert not failures
     assert report.score == pytest.approx(2) and report.rental_cleanup == "deleted"
     assert calls.count("rent") == 1
@@ -187,7 +187,7 @@ def test_pod_gets_its_settings_and_token_on_stdin_never_in_the_command(
         return original(self, argv, **kwargs)
 
     monkeypatch.setattr(lium.SshTransport, "run", run)
-    lium.evaluate_on_lium(config, head, output, api_key="secret")
+    lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     ((argv, settings),) = sent
     assert "hf_secret" not in " ".join(argv)
     assert settings == {"HF_TOKEN": "hf_secret", "HF_XET_HIGH_PERFORMANCE": "1"}
@@ -207,7 +207,7 @@ def test_rental_waits_for_ssh_on_a_pod_that_reports_running_early(rental, monkey
 
     monkeypatch.setattr(lium.SshTransport, "run", not_ready_yet)
     monkeypatch.setattr(lium.time, "sleep", lambda seconds: None)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert refusals == {"upload": 0, "start": 0}
     assert report.score == pytest.approx(2) and report.rental_cleanup == "deleted"
 
@@ -216,7 +216,7 @@ def test_ssh_that_never_connects_ends_the_rental_instead_of_idling(rental, monke
     lium, config, head, output, calls, _, _ = rental
     monkeypatch.setattr(lium.SshTransport, "run", lambda self, argv, **kwargs: 255)
     monkeypatch.setattr(lium.time, "sleep", lambda seconds: None)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.status == "inconclusive" and report.rental_cleanup == "deleted"
     assert calls[-1] == "delete"
 
@@ -228,7 +228,7 @@ def test_rental_failure_and_cleanup_retry_preserve_report(rental, monkeypatch):
         raise RuntimeError("temporary provider failure")
 
     monkeypatch.setattr(provider, "delete", fail_delete)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.score == pytest.approx(2)
     assert report.rental_cleanup == "pending"
     assert json.loads(output.read_text())["score"] == pytest.approx(2)
@@ -239,7 +239,7 @@ def test_rental_failure_and_cleanup_retry_preserve_report(rental, monkeypatch):
 
 def test_changed_inputs_are_rejected_on_resume(rental):
     lium, config, head, output, calls, _, _ = rental
-    lium.evaluate_on_lium(config, head, output, api_key="secret")
+    lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     with pytest.raises(ValueError, match="inputs"):
         lium.evaluate_on_lium(config, head, output, api_key="secret", seed="changed")
     assert calls.count("rent") == 1
@@ -258,7 +258,7 @@ def test_invalid_remote_report_is_inconclusive_and_pod_deleted(rental, monkeypat
         return result
 
     monkeypatch.setattr(lium.SshTransport, "run", stale)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.assessment == "inconclusive"
     assert report.score is None
     assert calls[-1] == "delete"
@@ -271,7 +271,7 @@ def test_keyboard_interrupt_still_deletes_owned_pod(rental, monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(lium.SshTransport, "run", cancel)
-    result = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    result = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert result.assessment == "inconclusive"
     assert calls[-1] == "delete"
 
@@ -287,7 +287,7 @@ def test_provider_price_and_spend_bounds_stop_evaluation(rental, monkeypatch, bi
         "status",
         lambda *args: {"status": "RUNNING", "ssh_connect_cmd": "ssh root@example", **billing},
     )
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.assessment == "inconclusive"
     assert "start" not in calls
     assert calls[-1] == "delete"
@@ -301,23 +301,23 @@ def test_ambiguous_rent_recovers_identity_and_deletes_without_renting_again(rent
         raise TimeoutError("response lost after provider created rental")
 
     monkeypatch.setattr(provider, "rent", lost_response)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.assessment == "inconclusive"
     assert report.pod_id == "pod-1"
     assert calls == ["rent", "recover", "delete"]
-    lium.evaluate_on_lium(config, head, output, api_key="secret")
+    lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert calls.count("rent") == 1
 
 
 def test_crashed_active_run_resumes_same_pod_without_second_rental(rental):
     lium, config, head, output, calls, _, _ = rental
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     state_path = output.with_suffix(".lium.json")
     state = json.loads(state_path.read_bytes())
     state.update(phase="active", cleanup="not_applicable", pod_id=None)
     state_path.write_text(json.dumps(state))
     output.unlink()
-    resumed = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    resumed = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert resumed.execution_id == report.execution_id
     assert calls.count("rent") == 1
     assert "recover" in calls
@@ -325,7 +325,7 @@ def test_crashed_active_run_resumes_same_pod_without_second_rental(rental):
 
 def test_uncertain_active_rental_stays_pending_when_provider_cannot_find_it(rental, monkeypatch):
     lium, config, head, output, calls, provider, _ = rental
-    lium.evaluate_on_lium(config, head, output, api_key="secret")
+    lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     state_path = output.with_suffix(".lium.json")
     state = json.loads(state_path.read_bytes())
     state.update(phase="active", cleanup="not_applicable", pod_id=None)
@@ -334,7 +334,7 @@ def test_uncertain_active_rental_stays_pending_when_provider_cannot_find_it(rent
     calls.clear()
     monkeypatch.setattr(provider, "recover", lambda *args: None)
 
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
 
     assert report.assessment == "inconclusive"
     assert report.rental_cleanup == "pending"
@@ -444,14 +444,14 @@ def test_cli_releases_uncertain_output_directory_only_after_termination_bound(
 
 def test_expired_run_cleans_up_without_starting_gpu_work(rental, monkeypatch):
     lium, config, head, output, calls, _, _ = rental
-    lium.evaluate_on_lium(config, head, output, api_key="secret")
+    lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     state_path = output.with_suffix(".lium.json")
     state = json.loads(state_path.read_bytes())
     state.update(phase="active", deadline=1)
     state_path.write_text(json.dumps(state))
     output.unlink()
     calls.clear()
-    result = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    result = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert result.assessment == "inconclusive"
     assert calls == ["delete"]
 
@@ -494,7 +494,7 @@ def test_lium_transports_head_mode_without_reference_heads(rental):
     assert calls[-1] == "delete"
 
 
-def test_lium_transports_compare_mode_with_the_winner_head(rental):
+def test_lium_transports_the_winner_head_as_the_reference(rental):
     from tests.factories import make_checkpoint
 
     lium, config, head, output, calls, _, remote = rental
@@ -503,13 +503,11 @@ def test_lium_transports_compare_mode_with_the_winner_head(rental):
         head,
         output,
         api_key="secret",
-        mode="compare",
         incumbent_checkpoint=make_checkpoint(output.parent / "winner"),
     )
-    assert result.mode == "compare" and result.assessment == "passes_local_checks"
-    assert result.decision is None
+    assert result.mode == "full" and result.assessment == "passes_local_checks"
+    assert result.decision.outcome == "won"
     request = json.loads((remote / "input/request.json").read_bytes())
-    assert request["mode"] == "compare"
     assert set(request["checkpoints"]) == {"candidate", "incumbent"}
     assert calls[-1] == "delete"
 
@@ -518,7 +516,7 @@ def test_missing_ssh_key_is_rejected_before_rental(rental, set_config):
     lium, config, head, output, calls, _, _ = rental
     set_config(SSH_PRIVATE_KEY=output.parent / "missing")
     with pytest.raises(ValueError, match="SSH"):
-        lium.evaluate_on_lium(config, head, output, api_key="secret")
+        lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert "rent" not in calls
 
 
@@ -535,7 +533,7 @@ def test_remote_success_claim_without_supporting_evidence_is_rejected(rental, mo
         return code
 
     monkeypatch.setattr(lium.SshTransport, "run", forged)
-    result = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    result = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert result.assessment == "inconclusive"
     assert result.score is None
     assert calls[-1] == "delete"
@@ -620,7 +618,7 @@ def test_refused_rental_leaves_nothing_to_clean_up(rental, monkeypatch):
 
     monkeypatch.setattr(provider, "rent", refuse)
     monkeypatch.setattr(provider, "recover", lambda *args: None)
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.assessment == "inconclusive"
     # The provider rented nothing, so no rental can be left running or pending.
     assert report.rental_cleanup == "not_applicable"
@@ -643,7 +641,7 @@ def test_pod_that_can_no_longer_run_ends_the_rental_without_waiting(rental, monk
     clock = Clock()
     monkeypatch.setattr(lium, "time", clock)
     monkeypatch.setattr(provider, "status", lambda *args: {"status": status})
-    report = lium.evaluate_on_lium(config, head, output, api_key="secret")
+    report = lium.evaluate_on_lium(config, head, output, api_key="secret", public_checkpoint=head)
     assert report.assessment == "inconclusive"
     assert calls == ["rent", "delete"]
     assert clock.now - 1_000_000.0 < 30

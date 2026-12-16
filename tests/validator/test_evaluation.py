@@ -11,18 +11,16 @@ from shared.targets import TargetConfig
 from tests.factories import job, target
 
 
-def test_launch_pins_target_and_only_enables_draft_for_speculative_arm(tmp_path):
+def test_launch_pins_the_target_and_loads_the_draft_head(tmp_path):
     t = target()
-    normal = server_command(t, 30000, None)
     draft = server_command(t, 30000, tmp_path / "draft")
-    assert normal[normal.index("--revision") + 1] == "a" * 40
-    assert "--speculative-algorithm" not in normal
+    assert draft[draft.index("--revision") + 1] == "a" * 40
     assert draft[draft.index("--speculative-algorithm") + 1] == "DFLASH"
     assert "--trust-remote-code" not in draft
     assert "--disable-radix-cache" in draft
 
 
-def test_competition_flags_reach_every_arm_and_draft_flags_only_the_draft_arm(tmp_path):
+def test_competition_and_draft_flags_reach_the_engine(tmp_path):
     t = target().model_copy(
         update={
             "server_args": ("--kv-cache-dtype", "bf16"),
@@ -31,13 +29,10 @@ def test_competition_flags_reach_every_arm_and_draft_flags_only_the_draft_arm(tm
         }
     )
     staged = tmp_path / "target"
-    normal = server_command(t, 30000, None, staged)
     draft = server_command(t, 30000, tmp_path / "draft", staged)
-    for command in (normal, draft):
-        assert command[command.index("--kv-cache-dtype") + 1] == "bf16"
-        assert command[command.index("--tokenizer-path") + 1] == str(staged / "tokenizer-compat")
+    assert draft[draft.index("--kv-cache-dtype") + 1] == "bf16"
+    assert draft[draft.index("--tokenizer-path") + 1] == str(staged / "tokenizer-compat")
     assert "--speculative-use-block-verification" in draft
-    assert "--speculative-use-block-verification" not in normal
 
 
 def test_competition_flags_never_enable_remote_code():
@@ -53,9 +48,8 @@ def test_engine_holds_only_as_many_requests_as_the_busiest_workload_sends(tmp_pa
     # for the KV cache. The cap is never below a workload's concurrency, so nothing queues.
     t = target()
     busiest = max(w.concurrency for w in t.workloads)
-    for draft in (None, tmp_path / "draft"):
-        command = server_command(t, 30000, draft)
-        assert command[command.index("--max-running-requests") + 1] == str(busiest)
+    command = server_command(t, 30000, tmp_path / "draft")
+    assert command[command.index("--max-running-requests") + 1] == str(busiest)
 
 
 def test_real_client_counts_tokens_and_rejects_short_output():
@@ -81,12 +75,12 @@ def test_real_client_counts_tokens_and_rejects_short_output():
             transport=httpx.MockTransport(handle), base_url="http://engine"
         ) as client:
             engine = SGLangClient(client)
-            result = await engine.measure(target().workloads[0], 0, "candidate")
-            assert result.output_tokens == 16
+            result = await engine.measure(target().workloads[0], "candidate")
+            assert result.output_tokens == 320
             assert result.elapsed_seconds > 0
             short = True
             with pytest.raises(ValueError, match="output"):
-                await engine.measure(target().workloads[0], 1, "candidate")
+                await engine.measure(target().workloads[0], "candidate")
 
     asyncio.run(run())
     assert calls.count("/flush_cache") == 2
@@ -138,8 +132,7 @@ def test_worker_collects_complete_evidence_and_separate_operational_timings(tmp_
     monkeypatch.setattr("evaluation.measurement.launch_server", server)
     result = asyncio.run(run_job(j, tmp_path / "worker", allow_file=True))
     assert result.status == "complete", result.error_code
-    assert len(result.measurements) == 20
-    assert len(result.reference_before) == len(result.reference_after) == 2
+    assert [m.arm for m in result.measurements] == ["candidate", "public"]
     assert result.timings.total_seconds > 0
     assert result.timings.engine_startup_seconds > 0
     assert result.timings.target_staging_seconds > 0
@@ -347,9 +340,3 @@ worker.main()
     )
     assert process.returncode == 0, process.stderr
     assert '"status":"inconclusive"' in result.read_text()
-
-
-def test_old_job_records_with_the_retired_warmup_setting_still_load():
-    data = json.loads(job().model_dump_json())
-    data["target"]["policy"]["warmup_requests"] = 2
-    assert type(job()).model_validate(data).target.policy == job().target.policy

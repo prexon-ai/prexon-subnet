@@ -52,7 +52,31 @@ def provenance():
     )
 
 
-def target(model=1, allocation=100, active=True):
+def public_head(directory, store, t):
+    """Package a public head with other weights than make_checkpoint's, put it in the store,
+    and name it as t's public reference."""
+    from shared.artifacts import package_checkpoint
+    from shared.targets import PublicReference
+
+    head = make_checkpoint(directory / "public-head")
+    weights = head / "model.safetensors"
+    weights.write_bytes(weights.read_bytes()[:-8] + b"\x01" * 8)
+    package = directory / "public-head.tar.gz"
+    package_checkpoint(
+        head,
+        package,
+        target_id=t.model_id,
+        target_revision=t.revision,
+        competition_id=t.competition_id,
+        provenance=provenance().model_copy(update={"deployment_notes": "Public reference"}),
+    )
+    return t.model_copy(
+        update={"public_reference": PublicReference(artifact=store.put_file(package))}
+    )
+
+
+def target(model=1, allocation=100, active=True, requests=40, public="e" * 64):
+    """A profile with one inline workload and a public head, scored by verify steps."""
     return TargetConfig(
         model_id=f"org/model{model}",
         active=active,
@@ -63,22 +87,14 @@ def target(model=1, allocation=100, active=True):
         hardware={"gpu_type": "H100", "min_vram_gb": 80},
         workloads=[
             {
-                "name": "low",
-                "concurrency": 1,
-                "requests": 2,
-                "output_tokens": 8,
-                "weight": 0.2,
-                "prompts": ["hidden"],
-            },
-            {
-                "name": "high",
+                "name": "main",
                 "concurrency": 2,
-                "requests": 2,
+                "requests": requests,
                 "output_tokens": 8,
-                "weight": 0.8,
-                "prompts": ["secret"],
-            },
+                "prompts": ["hidden"],
+            }
         ],
+        public_reference={"artifact": public},
         qualification_artifact="d" * 64,
     )
 
@@ -98,34 +114,10 @@ def job(t=None, incumbent=None):
     )
 
 
-def evidence(j, candidate=2, incumbent=None):
-    measures = []
-    for repeat in range(j.target.policy.repeats):
-        for w in j.target.workloads:
-            for arm, speed in [("target", 1), ("candidate", candidate)]:
-                measures.append(
-                    Measurement(
-                        workload=w.name,
-                        repeat=repeat,
-                        arm=arm,
-                        output_tokens=16,
-                        expected_tokens=16,
-                        elapsed_seconds=16 / speed,
-                        p95_latency_seconds=1,
-                    )
-                )
-            if incumbent:
-                measures.append(
-                    Measurement(
-                        workload=w.name,
-                        repeat=repeat,
-                        arm="incumbent",
-                        output_tokens=16,
-                        expected_tokens=16,
-                        elapsed_seconds=16 / incumbent,
-                        p95_latency_seconds=1,
-                    )
-                )
+def steps_result(j, **steps):
+    """Complete evidence with one measurement per head and the given steps per request."""
+    w = j.target.workloads[0]
+    budget = w.requests * w.output_tokens
     return EvaluationResult(
         job_id=j.job_id,
         session_id=j.session_id,
@@ -133,9 +125,18 @@ def evidence(j, candidate=2, incumbent=None):
         submission_id=j.commitment.identity,
         incumbent_artifact=j.incumbent_artifact,
         status="complete",
-        measurements=measures,
-        correctness_passed=True,
-        reference_correctness_passed=True,
+        measurements=tuple(
+            Measurement(
+                workload=w.name,
+                arm=arm,
+                output_tokens=budget,
+                expected_tokens=budget,
+                elapsed_seconds=1,
+                p95_latency_seconds=1,
+                request_steps=tuple(counts),
+            )
+            for arm, counts in steps.items()
+        ),
         qualification_passed=True,
         hardware=HardwareEvidence(
             gpu_names=("NVIDIA H100",),
@@ -144,11 +145,17 @@ def evidence(j, candidate=2, incumbent=None):
             cuda_version="12.9",
             tensor_parallel_size=1,
         ),
-        reference_before=(1, 1),
-        reference_after=(1, 1),
         started_at=100,
         finished_at=200,
     )
+
+
+def evidence(j, candidate=4, reference=8):
+    """The candidate and the job's reference head (the winner, else the public head), each
+    taking the given verify steps on every request: 4 against 8 wins."""
+    requests = j.target.workloads[0].requests
+    arm = "incumbent" if j.incumbent_artifact else "public"
+    return steps_result(j, candidate=[candidate] * requests, **{arm: [reference] * requests})
 
 
 def write_competitions(*competitions):

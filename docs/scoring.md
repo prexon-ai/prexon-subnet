@@ -7,49 +7,52 @@ temperature zero, a fixed output length, and end-of-sequence ignored, the same f
 setup. Greedy verification keeps the target's own choice for every token, so a head
 changes speed, never output.
 
-A round runs three workloads on the same [prompts](datasets.md):
+A head is scored on how many verify steps the target needs, not on time. In each step the
+target checks the head's draft block in one forward pass and keeps the longest prefix
+that matches its own tokens, plus one token of its own. A better head gets more tokens
+accepted per step, so the target needs fewer steps for the same output. Every head of a
+competition has the same layout, so a step costs the same whatever the head, and fewer
+steps means faster serving. Step counts don't depend on the machine's clock speed or
+temperature, so results don't drift from one rental to the next as timings did.
 
-| Workload | Concurrent requests | Requests | Output tokens | Weight |
-| --- | --- | --- | --- | --- |
-| low | 1 | 64 | 256 | 20% |
-| medium | 8 | 256 | 256 | 30% |
-| high | 32 | 1024 | 256 | 50% |
+Each head serves one workload of [prompts](datasets.md), once, in its own engine:
 
-Throughput Q is the output tokens divided by the wall time of the whole workload.
-Engine start and model loading are not counted.
+| Concurrent requests | Requests | Output tokens |
+| --- | --- | --- |
+| 24 | 2,000 | 512 |
 
-A session evaluates each head over 3 rounds. In each round, the target alone, the
-candidate, the public reference and the current winner (the incumbent) each get a fresh
-engine, in a shuffled order. The target alone is also measured once before and once
-after all rounds, to detect drift. Kernel compiles stay out of the timing: before its
-first measurement, the first engine runs every workload once untimed, and before the
-rounds, one engine per head architecture does the same. A timed run that still compiles a
-kernel is run again once; if it compiles again, the session is inconclusive.
+The engine reports the target's verify steps for every request. A job measures two heads
+on the same prompts: the new head and one reference, which is the current winner, or the
+public reference until a miner's head has won. The public reference counts as the first
+winner, but it is never paid.
+
+Step counts still vary a little between runs, because batching changes the arithmetic
+where two tokens nearly tie: identical runs differ by about 0.2% overall. Concurrency
+matters more (8 instead of 32 concurrent requests gave 2% more tokens per step), so every
+head is measured at the same concurrency.
 
 ## Score
 
-A head's score is its speedup over the target alone: the weighted geometric mean over
-workloads and rounds.
+A head's score is its acceptance length: output tokens per verify step, over the whole
+workload, counting the target's own token. It is compared with the reference prompt by
+prompt:
 
 ```text
-score     = exp(mean over rounds of sum over workloads(weight × log(Q_head / Q_target)))
-threshold = max(1, score of the public reference, score of the incumbent)
+score  = output tokens ÷ verify steps
+gain_i = reference steps on prompt i ÷ head steps on prompt i
+lower  = exp(mean(log gain_i) − t × sd(log gain_i) ÷ √n)
 ```
 
-A missing reference counts as 1. A head wins when both hold:
-
-1. **Its score is more than 1.5% above the threshold.**
-2. **The gain is confident.** Against each of the target, the public reference and the
-   incumbent, a one-sided Student t lower bound on the per-round differences also clears
-   the 1.5% margin, at 95% confidence shared across the comparisons (Bonferroni). With 3
-   rounds, the round-to-round spread decides how much real gain is needed.
+`n` is the number of prompts (2,000) and `t` the one-sided 95% Student t quantile with
+n − 1 degrees of freedom. A head wins when `lower` is above 1.015: with 95% confidence it
+needs more than 1.5% fewer steps per prompt than the reference. The more the gains vary
+from prompt to prompt, the wider this margin: in practice a head needs a real gain somewhat
+above 1.5%.
 
 It must also pass these checks:
 
-- Every request produced its full output length.
+- Every request produced its full output length and reported its verify steps.
 - The hardware and engine match the competition.
-- The target alone drifted less than 5% between the first and last measurement.
-- No workload is more than 5% slower than the strongest reference on that workload.
 
 Outputs are not compared. Batching makes even the target's own output differ between
 runs where two tokens nearly tie, so an exact comparison would fail honest heads.
@@ -59,9 +62,11 @@ engine's correctness is checked when the worker image is qualified.
 A failed rental or missing evidence is never counted as a loss. A submission whose
 evaluations keep ending without a verdict is set aside as stalled.
 
-Reports also show acceptance rate (accepted ÷ drafted tokens) and acceptance length
-(output tokens per verification step, including the target's correction token). They
-don't affect the score.
+Reports also show throughput, latency and acceptance rate (accepted ÷ drafted tokens).
+They don't affect the score.
+
+The first evaluations, in December 2026, timed heads against the target alone instead.
+None of them reached a verdict, and they are no longer listed in the ledger.
 
 ## Emissions
 
@@ -83,6 +88,7 @@ the emissions and 85% is burned.
 - A winner whose hotkey no longer owns its UID is skipped, and the next winner moves up.
 - Leaving the split doesn't change the incumbent: new heads must still beat the latest
   winner.
+- The public reference is the head to beat until the first winner. It earns nothing.
 
 ## References
 

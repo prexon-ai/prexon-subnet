@@ -35,7 +35,10 @@ def test_signed_upload_chain_similarity_queue_and_winner_release(tmp_path, monke
     controller.tick(now)
     # The candidate must arrive through staging; canonical storage has no candidate yet.
     for object_path in (tmp_path / "artifacts/objects").iterdir():
-        if object_path.name != target.qualification_artifact:
+        if object_path.name not in (
+            target.qualification_artifact,
+            target.public_reference.artifact,
+        ):
             object_path.unlink()
 
     class Presigner:

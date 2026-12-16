@@ -7,54 +7,14 @@ from tests.factories import evidence, job, target
 from validator.competition import emission_weights, score_evidence
 
 
-def test_target_only_denominator_and_strict_incumbent_threshold():
-    j = job(incumbent="e" * 64)
-    d = score_evidence(j, evidence(j, candidate=2, incumbent=1.8))
-    assert d.outcome == "won"
-    assert d.score == pytest.approx(2)
-    assert d.threshold == pytest.approx(1.8)
-    assert d.lower_gain == pytest.approx(2 / 1.8)
-    assert score_evidence(j, evidence(j, candidate=1.8 * 1.015, incumbent=1.8)).outcome == "lost"
-
-
-def test_geometric_weighting_and_missing_evidence():
+def test_evidence_for_another_job_or_missing_a_head_is_inconclusive():
     j = job()
     r = evidence(j)
-    rows = [
-        m.model_copy(update={"elapsed_seconds": 4.0})
-        if m.arm == "candidate" and m.workload == "high"
-        else m
-        for m in r.measurements
-    ]
-    d = score_evidence(j, r.model_copy(update={"measurements": tuple(rows)}))
-    assert d.score == pytest.approx(2**0.2 * 4**0.8)
-    assert (
-        score_evidence(j, r.model_copy(update={"measurements": r.measurements[:-1]})).outcome
-        == "inconclusive"
-    )
-
-
-def test_correctness_and_reference_drift_gate():
-    j = job()
-    r = evidence(j)
-    assert score_evidence(j, r.model_copy(update={"correctness_passed": False})).outcome == "lost"
-    assert (
-        score_evidence(j, r.model_copy(update={"reference_after": (1.2, 1.0)})).outcome
-        == "inconclusive"
-    )
-    assert score_evidence(j, r.model_copy(update={"job_id": "f" * 32})).outcome == "inconclusive"
-
-
-def test_noisy_gain_requires_confidence():
-    j = job()
-    r = evidence(j, candidate=1.1)
-    rows = [
-        m.model_copy(update={"elapsed_seconds": 16 / (0.5 if m.repeat == 0 else 1.4)})
-        if m.arm == "candidate"
-        else m
-        for m in r.measurements
-    ]
-    assert score_evidence(j, r.model_copy(update={"measurements": tuple(rows)})).outcome == "lost"
+    assert score_evidence(j, r).outcome == "won"
+    other = r.model_copy(update={"job_id": "f" * 32})
+    assert score_evidence(j, other).reason == "result_identity_mismatch"
+    missing = r.model_copy(update={"measurements": r.measurements[:-1]})
+    assert score_evidence(j, missing).reason == "missing_measurement"
 
 
 def _award(t, i, *, promoted_at=None, uid=None):

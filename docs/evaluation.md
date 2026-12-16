@@ -6,10 +6,10 @@ Its results are for development: they don't submit anything or affect emissions.
 ## Quick start
 
 ```bash
-uv sync --frozen
+uv sync --frozen --extra datasets
 cp .env.example .env   # fill in the Evaluation section, see below
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/head \
-  --mode compare --incumbent-head /path/winner-head
+  --mode full --incumbent-head /path/winner-head
 ```
 
 `--competition` takes a model from `competitions/`. The target, worker image, GPU and
@@ -19,18 +19,14 @@ prompts all come from there, so you measure on the validator's benchmark.
 
 | Mode | Measures | Reports |
 | --- | --- | --- |
-| `head` (default) | Your head only | Throughput, latency and acceptance |
-| `compare` | Your head and the winner head (`--incumbent-head`) | Your head ÷ winner per workload and overall, a lower bound, and whether it clears the 1.5% margin |
-| `full` | Target alone, your head, and the references you supply (`--public-head`, `--incumbent-head`) | Speedup over the target, and a preview of the validator's verdict |
+| `head` (default) | Your head only | Acceptance length, plus throughput, latency and acceptance rate |
+| `full` | Your head and one reference: `--incumbent-head` (the winner) or `--public-head` | Both acceptance lengths, the lower bound of your gain per prompt, and the validator's verdict: whether it clears the 1.5% margin |
 
-**Compare** is the quickest way to know whether a head can win. It uses about half the
-engine starts of full mode. First an engine with your head runs every workload once,
-untimed, so kernel compiles stay out of the timing; the winner head gets its own warm-up
-engine if its architecture differs. Then each round starts a fresh engine
-per head, alternating which head goes first. Its verdict is an estimate: the validator
-also measures the target alone and the public reference.
+Each head serves the workload once in its own engine, as on the validator.
 
-**Full** is the validator's procedure. It uses only the references you supply.
+**Full** is how to know whether a head can win: the validator compares a new head with
+the current winner in the same way. Until the first winner, the public reference is the
+head to beat; pass it as `--public-head`.
 
 ### Get the winner head
 
@@ -50,25 +46,43 @@ uv run hf download RadixArk/Qwen4-35B-A3B-Dflash2 config.json model.safetensors 
   --revision 162f0a55c9d0649a91eaf7d4514df15f6c5c95c8 --local-dir public-head
 ```
 
-Then pass `--incumbent-head public-head`.
+Then pass `--public-head public-head`.
+
+## A session's prompts
+
+After each session, the dashboard links the prompts it used (`prompts_url` in the
+[model history](api.md)). Pass that link to measure on exactly those prompts:
+
+```bash
+uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/head \
+  --mode full --incumbent-head /path/winner-head \
+  --prompts https://s3.hippius.com/prexon-public/prompts/<sha256>.json
+```
+
+It draws the prompts again with the session's `seed` (from the file) and checks that they
+are the session's plan, so your result compares with the session's. Passing that seed as
+`--seed` draws the same prompts without the check. Both work while the competition's
+settings are the ones the session ran under; after a change to them, the command says the
+session ran a different benchmark.
 
 ## Run size
 
-`--size` trades accuracy for GPU time. It keeps each workload's concurrency and output
-length, and sends fewer requests:
+`--size` trades accuracy for GPU time. It keeps the concurrency and output length, and
+sends fewer requests:
 
-| `--size` | Requests (low / medium / high) | Rounds | Result |
-| --- | --- | --- | --- |
-| `full` (default) | 64 / 256 / 1024 | 3 | The validator's benchmark |
-| `light` | 16 / 64 / 256 | 3 | A verdict, with a wider confidence range |
-| `smoke` | 4 / 8 / 32 | 1 | Numbers only: checks that the head loads and serves |
+| `--size` | Requests | Result |
+| --- | --- | --- |
+| `full` (default) | 2,000 | The validator's benchmark |
+| `light` | 500 | A verdict, with a wider confidence range |
+| `smoke` | 24 | Numbers only: checks that the head loads and serves |
 
-A light run takes about half the time of a full one, but fewer prompts make it noisier,
-so a small real gain may show as unclear. Screen with light, decide with full. The table
-shows the Qwen4 numbers; other competitions scale the same way.
+Fewer prompts make a light run noisier, so a small real gain may show as unclear. Screen
+with light, decide with full. The table shows the Qwen4 numbers; other competitions
+scale the same way.
 
-A full-size compare run on Qwen4 rents the GPU for about 85 minutes, including the
-47 GB model download and 7 engine starts.
+On an RTX PRO 6000, one Qwen4 head takes about 13 minutes at full size: 2.5 to 4.5
+minutes to start the engine and about 10 minutes to serve the prompts. A full-size run
+with a reference rents the GPU for about 30 minutes, plus the 47 GB model download.
 
 ## Lium or your own GPU
 
@@ -87,7 +101,8 @@ SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub
   `competitions/shared.json` (image, tag and digest must match exactly), with start
   command `sleep infinity` and port 22.
 - **Hugging Face token:** required; every download uses it, and nothing is rented without
-  it. It is sent to the pod, so use a read-only token.
+  it. It is sent to the pod, so use a read-only token. Prompts come partly from The Stack,
+  which is gated: accept its terms first (see [datasets](datasets.md#sources)).
 - **Hardware:** the competition's `hardware` settings choose the machine, including a
   minimum download speed, since each rental downloads the target model.
 
@@ -104,12 +119,13 @@ SGLang build installed. If SGLang is installed system-wide, create the venv with
 | --- | --- |
 | `--competition MODEL_ID` | The benchmark (required) |
 | `--head PATH` | Your head: `config.json` and safetensors (required) |
-| `--mode` | `head` (default), `compare` or `full` |
+| `--mode` | `head` (default) or `full` |
 | `--size` | `full` (default), `light` or `smoke` |
-| `--incumbent-head`, `--public-head` | Heads to compare against. Compare mode needs `--incumbent-head` and refuses `--public-head` |
+| `--incumbent-head`, `--public-head` | Full mode: the head to compare against, one of the two |
 | `--backend` | `lium` (default) or `pod` (this machine) |
 | `--target-path` | A copy of the target already on the GPU machine |
-| `--seed` | Chooses the prompts; default `42` |
+| `--seed` | Chooses the prompts; default `42`. A session's seed draws that session's prompts |
+| `--prompts LINK` | A finished session's prompts link (or a saved copy): measure on its prompts |
 | `--session-seconds`, `--session-max-cost` | Rental time and spending limits |
 | `--dry-run` | Validate the inputs and get a price quote without renting |
 | `--cleanup-only` | Delete rentals left by interrupted runs |
@@ -117,8 +133,8 @@ SGLang build installed. If SGLang is installed system-wide, create the venv with
 ## Reports
 
 Reports go to `runtime/evaluations/<mode>/` as JSON, next to the pod's logs. The command
-prints the report path and the main numbers. Throughput is the geometric mean over
-rounds; acceptance length includes the target's own correction token.
+prints the report path and the main numbers. Acceptance length is output tokens per
+verify step, including the target's own token.
 
 | Exit code | Meaning |
 | --- | --- |

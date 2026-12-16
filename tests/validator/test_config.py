@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import pytest
 from dotenv import dotenv_values
 
 from validator.config import (
@@ -15,7 +14,6 @@ from validator.config import (
     PUBLIC_ARTIFACT_BASE_URL,
     PUBLIC_ARTIFACT_ROOT,
     SESSION_MAX_COST,
-    SESSION_MAX_SUBMISSIONS,
     SESSION_SECONDS,
     UPLOAD_STAGING_ROOT,
 )
@@ -31,7 +29,6 @@ VALIDATOR_SECTION = [
     "S3_SECRET_ACCESS_KEY",
 ]
 EVALUATION_SECTION = [
-    "GPU_PROVIDER",
     "LIUM_API_KEY",
     "LIUM_TEMPLATE_ID",
     "VAST_API_KEY",
@@ -90,24 +87,19 @@ def test_empty_validator_section_falls_back_to_defaults():
 
 
 def test_evaluation_section_of_env_fills_the_evaluation_config():
-    names = ["GPU_PROVIDER", "LIUM_API_KEY", "LIUM_TEMPLATE_ID", "SSH_PRIVATE_KEY"]
+    names = ["LIUM_API_KEY", "LIUM_TEMPLATE_ID", "SSH_PRIVATE_KEY"]
     environment = {
-        "GPU_PROVIDER": " Vast ",
         "LIUM_API_KEY": "lium",
         "LIUM_TEMPLATE_ID": "template",
         "SSH_PRIVATE_KEY": "/keys/prexon",
     }
     assert read("evaluation.config", names, **environment) == {
-        "GPU_PROVIDER": "'vast'",
         "LIUM_API_KEY": "'lium'",
         "LIUM_TEMPLATE_ID": "'template'",
         "SSH_PRIVATE_KEY": "PosixPath('/keys/prexon')",
     }
-    defaults = read(
-        "evaluation.config", ["GPU_PROVIDER", "LIUM_API_KEY", "SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY"]
-    )
+    defaults = read("evaluation.config", ["LIUM_API_KEY", "SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY"])
     assert defaults == {
-        "GPU_PROVIDER": "'lium'",
         "LIUM_API_KEY": "''",
         "SSH_PRIVATE_KEY": "PosixPath('~/.ssh/id_ed25519')",
         "SSH_PUBLIC_KEY": "PosixPath('~/.ssh/id_ed25519.pub')",
@@ -133,14 +125,13 @@ def test_committed_competitions_have_unique_models_and_active_shares_of_at_most_
     assert sum(c.allocation for c in competitions if c.active) <= 100
 
 
-def test_a_full_session_fits_its_rental_and_the_rental_price_cap(monkeypatch):
+def test_a_whole_evaluation_fits_a_session_and_its_rental_price_cap(monkeypatch):
     from shared.targets import load_competitions
 
     monkeypatch.setattr("shared.targets.COMPETITIONS_DIR", ROOT / "competitions")
     hours = SESSION_SECONDS / 3600
     for c in load_competitions():
-        # Every head of a full session gets its whole job budget before the rental ends.
-        assert SESSION_MAX_SUBMISSIONS * c.policy.max_job_seconds < SESSION_SECONDS
+        assert c.policy.max_job_seconds < SESSION_SECONDS
         # The rental's price cap is SESSION_MAX_COST over its hours: a longer rental lowers
         # it, and below the competition's own price no machine would match.
         hardware = c.hardware
@@ -157,7 +148,7 @@ def test_the_example_competition_completes_the_shared_settings(tmp_path, monkeyp
     (example,) = load_competitions()
     assert not example.active
     assert example.datasets is not None
-    assert example.datasets.buckets  # from shared.json; the manifest is the competition's own
+    assert example.datasets.pools  # from shared.json
     assert example.workloads == load_competitions()[0].workloads
 
 
@@ -167,7 +158,7 @@ def test_a_competition_file_overrides_shared_settings_and_keeps_the_rest(tmp_pat
 
     full = target().model_dump(mode="json")
     shared = {key: full.pop(key) for key in ("engine_version", "worker_image", "workloads")}
-    shared["policy"] = {"improvement_margin": 0.015, "repeats": 7}
+    shared["policy"] = {"improvement_margin": 0.015, "confidence": 0.9}
     (tmp_path / "shared.json").write_text(json.dumps(shared))
     full["policy"] = {"improvement_margin": 0.02}
     (tmp_path / "b.json").write_text(json.dumps({**full, "model_id": "org/b"}))
@@ -175,7 +166,7 @@ def test_a_competition_file_overrides_shared_settings_and_keeps_the_rest(tmp_pat
     monkeypatch.setattr("shared.targets.COMPETITIONS_DIR", tmp_path)
     first, second = load_competitions()
     assert [first.model_id, second.model_id] == ["org/model1", "org/b"]  # file name order
-    assert (first.policy.improvement_margin, first.policy.repeats) == (0.02, 7)
+    assert (first.policy.improvement_margin, first.policy.confidence) == (0.02, 0.9)
     assert (first.context_length, second.context_length) == (4096, 8192)
     assert first.engine_version == shared["engine_version"]
 
@@ -227,16 +218,3 @@ def test_miner_default_upload_limit_matches_the_api_limit():
     from validator.config import UPLOAD_MAX_BYTES
 
     assert MAX_UPLOAD_BYTES == UPLOAD_MAX_BYTES == 4 * 1024**3 + 2 * 1024**2
-
-
-def test_competitions_need_at_least_three_repeats(tmp_path, monkeypatch):
-    from shared.targets import load_competitions
-    from tests.factories import target
-
-    full = target().model_dump(mode="json")
-    full["policy"] = {"repeats": 2}
-    (tmp_path / "shared.json").write_text("{}")
-    (tmp_path / "a.json").write_text(json.dumps(full))
-    monkeypatch.setattr("shared.targets.COMPETITIONS_DIR", tmp_path)
-    with pytest.raises(ValueError, match="at least 3 repeats"):
-        load_competitions()

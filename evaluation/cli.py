@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import json
 import signal
-import sys
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -17,9 +17,23 @@ from evaluation.config import (
     SESSION_MAX_COST,
     SESSION_SECONDS,
 )
+from evaluation.datasets.sampling import session_round
 from evaluation.runner import EvaluationRun, LocalEvaluationReport, evaluate, sized
+from shared.artifacts.store import download_url
 from shared.datasets import RoundPlan
-from shared.targets import find_competition
+from shared.targets import TargetConfig, find_competition
+
+
+def published_round(source: str, target: TargetConfig) -> tuple[str, RoundPlan]:
+    """A finished session's seed and prompts, from its prompts link or a saved copy."""
+    if source.startswith("https://"):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "prompts.json"
+            download_url(source, path, 16 * 1024**2)
+            data = path.read_bytes()
+    else:
+        data = Path(source).read_bytes()
+    return session_round(target, DATASET_CACHE, data)
 
 
 def run_inline(
@@ -41,6 +55,7 @@ def run_inline(
                 seed=evaluation.seed,
                 port=evaluation.port,
                 mode=evaluation.mode,
+                size=evaluation.size,
                 dataset_cache=dataset_cache,
                 prepared_round=prepared_round,
             )
@@ -64,13 +79,16 @@ def unfinished(output_dir: Path) -> list[Path]:
     ]
 
 
-def execute(evaluation: EvaluationRun, output: Path, api_key: str) -> LocalEvaluationReport:
+def execute(
+    evaluation: EvaluationRun, output: Path, api_key: str, plan: RoundPlan | None = None
+) -> LocalEvaluationReport:
     from evaluation.lium import evaluate_on_lium
 
     if evaluation.backend == "pod":
         return run_inline(
             evaluation.model_copy(update={"output_dir": output.with_suffix(".logs")}),
             dataset_cache=DATASET_CACHE,
+            prepared_round=plan,
         )
 
     def interrupt(signum: int, frame: object) -> None:
@@ -92,6 +110,7 @@ def execute(evaluation: EvaluationRun, output: Path, api_key: str) -> LocalEvalu
             mode=evaluation.mode,
             session_seconds=evaluation.session_seconds,
             session_max_cost=evaluation.session_max_cost,
+            prepared_round=plan,
         )
     finally:
         signal.signal(signal.SIGTERM, previous)
@@ -104,12 +123,19 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
         parser.error("--dry-run and --cleanup-only cannot be combined")
     if not args.cleanup_only and (args.competition is None or args.head is None):
         parser.error("--competition and --head are required")
+    if args.prompts and (args.seed is not None or args.size != "full"):
+        parser.error("--prompts replays a whole session: leave out --seed and --size")
     try:
         api_key = LIUM_API_KEY
         evaluation = None
+        plan = None
+        seed = args.seed or "42"
         if not args.cleanup_only:
+            target = sized(find_competition(args.competition), args.size)
+            if args.prompts:
+                seed, plan = published_round(args.prompts, target)
             evaluation = EvaluationRun(
-                target=sized(find_competition(args.competition), args.size),
+                target=target,
                 size=args.size,
                 draft_head=args.head.resolve(),
                 public_head=args.public_head.resolve() if args.public_head else None,
@@ -118,7 +144,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
                 backend=args.backend,
                 output_dir=EVALUATIONS_DIR,
                 target_path=args.target_path,
-                seed=args.seed,
+                seed=seed,
                 session_seconds=args.session_seconds,
                 session_max_cost=args.session_max_cost,
             )
@@ -140,6 +166,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
                         mode=evaluation.mode,
                         session_seconds=evaluation.session_seconds,
                         session_max_cost=evaluation.session_max_cost,
+                        prepared_round=plan,
                     ),
                     indent=2,
                 )
@@ -168,7 +195,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
                 output = Path(json.loads(pending[0].read_bytes())["output"])
             else:
                 output = EVALUATIONS_DIR / evaluation.mode / f"{uuid.uuid4().hex}.json"
-            report = execute(evaluation, output, api_key).model_copy(
+            report = execute(evaluation, output, api_key, plan).model_copy(
                 update={"size": evaluation.size}
             )
             write_json(output, report.model_dump(mode="json"))
@@ -177,19 +204,6 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     print(f"Development evaluation ({report.mode}, {report.size}): {report.assessment}")
     if report.size == "smoke":
         print("Smoke run: one small pass, so the numbers have no confidence range or verdict.")
-    if report.mode == "compare":
-        for name, mine in report.head_metrics.items():
-            theirs = report.incumbent_metrics[name].throughput_tps
-            print(
-                f"{name}: yours {mine.throughput_tps:.3f} tokens/s, winner {theirs:.3f} "
-                f"tokens/s ({mine.throughput_tps / theirs:.3f}x)"
-            )
-        if report.score is not None:
-            print(
-                f"Your head / winner: {report.score:.3f}x; lower bound {report.lower_gain:.3f}x; "
-                f"the validator needs more than {report.required_score:.3f}x on both "
-                "(an estimate: it also measures target-only, the public reference and drift)"
-            )
     for name, metrics in report.head_metrics.items():
         acceptance = (
             f"{metrics.acceptance_rate:.1%}"
@@ -197,19 +211,20 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
             else "unavailable"
         )
         length = (
-            f"{metrics.average_acceptance_length:.2f}"
+            f"{metrics.average_acceptance_length:.3f}"
             if metrics.average_acceptance_length is not None
             else "unavailable"
         )
         print(
-            f"{name}: {metrics.throughput_tps:.3f} tokens/s; "
-            f"p95 {metrics.p95_latency_seconds:.3f}s; "
-            f"acceptance {acceptance}; acceptance length {length}"
+            f"{name}: acceptance length {length} tokens per verify step; "
+            f"acceptance {acceptance}; {metrics.throughput_tps:.0f} tokens/s on this machine"
         )
-    if report.score is not None and report.mode == "full":
+    if report.score is not None:
         print(
-            f"Target-only speedup: {report.score:.3f}x; "
-            f"available threshold: {report.threshold:.3f}x"
+            f"Acceptance length: yours {report.score:.3f}, the reference's "
+            f"{report.threshold:.3f}; your gain per prompt is at least {report.lower_gain:.3f}x "
+            f"with the validator's confidence, and it needs more than "
+            f"{report.required_score:.3f}x"
         )
     if report.error_code:
         print(f"Evaluation incomplete: {report.error_code}")
@@ -223,14 +238,9 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "prepare-datasets":
-        from evaluation.datasets.cli import main as prepare
-
-        prepare(sys.argv[2:])
-        return
     parser = argparse.ArgumentParser(
-        description="Standalone DFlash head and full comparison evaluation",
-        epilog="Prepare a prompt bank: prexon-evaluate prepare-datasets --competition MODEL_ID",
+        description="Measure a DFlash head on the validator's benchmark, alone or against a "
+        "reference head"
     )
     parser.add_argument("--competition", metavar="MODEL_ID", help="A model in competitions/")
     parser.add_argument(
@@ -238,26 +248,27 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["head", "full", "compare"],
+        choices=["head", "full"],
         default="head",
-        help="head: serving with the head only; full: also the target alone and the "
-        "references given, with speedups and a score preview; compare: your head against "
-        "the winner head only (default: head)",
+        help="head: your head's acceptance length only; full: also the reference head given, "
+        "and the validator's verdict on the difference (default: head)",
     )
     parser.add_argument(
         "--size",
         choices=["full", "light", "smoke"],
         default="full",
-        help="full: the validator's workloads; light: a quarter of the requests at the same "
-        "concurrency; smoke: one wave and one repeat, numbers only (default: full)",
+        help="full: the validator's workload; light: a quarter of the requests at the same "
+        "concurrency; smoke: one wave, numbers only (default: full)",
     )
     parser.add_argument(
-        "--public-head", type=Path, help="Full mode: the public reference to compare against"
+        "--public-head",
+        type=Path,
+        help="Full mode: the public reference, the bar until a miner's head has won",
     )
     parser.add_argument(
         "--incumbent-head",
         type=Path,
-        help="Full and compare modes: the current winner to compare against",
+        help="Full mode: the current winner, the bar once there is one",
     )
     parser.add_argument(
         "--backend",
@@ -270,7 +281,15 @@ def main() -> None:
         type=Path,
         help="A copy of the target model already on the GPU machine (absolute for Lium)",
     )
-    parser.add_argument("--seed", default="42", help="Picks the round's prompts (default: 42)")
+    parser.add_argument(
+        "--seed", help="Picks the round's prompts; a session's seed draws its prompts (default: 42)"
+    )
+    parser.add_argument(
+        "--prompts",
+        metavar="LINK",
+        help="A finished session's prompts link from the dashboard (or a saved copy): "
+        "measure on exactly that session's prompts",
+    )
     parser.add_argument(
         "--session-seconds",
         type=int,

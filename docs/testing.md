@@ -48,8 +48,8 @@ Passing tests don't qualify a model. On the competition's real hardware:
 
 1. Run the exact target revision, DFlash2 head, worker image and GPU setup.
 2. Review that the engine's verification keeps the target's tokens.
-3. Measure run-to-run spread, reference drift, memory and startup time, and check the
-   workloads, rounds, confidence and margin against them.
+3. Measure the run-to-run spread of acceptance length, memory and startup time, and
+   check the workload size, confidence and margin against them.
 4. Check the live services: Hippius uploads and permissions, chain commitments and
    weights, Lium startup, recovery and cleanup. Keep spending limits on.
 

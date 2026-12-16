@@ -8,14 +8,14 @@ of them in one step. With greedy decoding the target keeps only the tokens it wo
 chosen itself, so the output is the same, just faster.
 
 On Prexon, **miners** train draft heads for a target model. **Validators** rent GPUs,
-measure how much faster each head makes the target serve real prompts, and reward
+measure how many of each head's guesses the target accepts on real prompts, and reward
 the heads that beat the current best.
 
 ## 🏁 Current competition
 
 | Target model | Method | Hardware | Emissions |
 | --- | --- | --- | --- |
-| [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) | DFlash2 | 1× RTX PRO 6000 Blackwell Server Edition | 100% |
+| [RadixArk/Qwen4-35B-A3B-NVFP4](https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4) | DFlash2 | 1× RTX PRO 6000 Blackwell (any edition) | 30% |
 
 The head to beat starts as the public
 [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)
@@ -28,10 +28,11 @@ reference. Each competition is a file in [`competitions/`](competitions/), and
    on chain. Each hotkey can upload once.
 2. **Check.** The validator verifies the package on CPU and queues it.
 3. **Measure.** A GPU session starts when 10 heads are ready, or 6 hours after the
-   oldest one arrived. On the same prompts it measures the target alone, the public
-   reference, the current winner and each new head.
-4. **Win.** A head wins if it is more than 1.5% faster than the best of those, with 95%
-   confidence over 3 rounds.
+   oldest one arrived. Each new head and the current winner (the public reference until
+   the first win) serve the same 2,000 prompts, and the validator counts how many
+   verify steps the target needs for each prompt.
+4. **Win.** A head wins if it needs more than 1.5% fewer steps per prompt than the
+   current winner, with 95% confidence. Fewer steps for the same output is faster serving.
 5. **Earn.** Each competition has a share of the subnet's emissions (Qwen4: 30%). Its
    three latest winners get 50%, 35% and 15% of that share, newest first. A place with no
    winner is burned, and so is whatever no competition claims.
@@ -61,7 +62,7 @@ uv sync --frozen --extra miner
 
    ```bash
    uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head head \
-     --mode compare --incumbent-head winner-head
+     --mode full --incumbent-head winner-head
    ```
 
 3. **Package and submit:**

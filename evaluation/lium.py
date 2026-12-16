@@ -80,7 +80,7 @@ def inputs(
     paths = {"candidate": checkpoint}
     if mode == "full" and public_checkpoint is not None:
         paths["public"] = public_checkpoint
-    if mode in ("full", "compare") and incumbent_checkpoint is not None:
+    if mode == "full" and incumbent_checkpoint is not None:
         paths["incumbent"] = incumbent_checkpoint
     checkpoints = {
         arm: [f.model_dump() for f in validate_checkpoint(path, target.policy.max_checkpoint_bytes)]
@@ -119,6 +119,7 @@ def quote_evaluation(
     mode: EvaluationMode = "full",
     session_seconds: int | None = None,
     session_max_cost: float | None = None,
+    prepared_round: RoundPlan | None = None,
 ) -> dict[str, Any]:
     inputs(
         target,
@@ -130,6 +131,7 @@ def quote_evaluation(
         remote_target_path,
         mode,
         dataset_cache=DATASET_CACHE,
+        prepared_round=prepared_round,
     )
     provider = LiumClient(api_key, session_max_cost or SESSION_MAX_COST)
     now = time.time()
@@ -258,6 +260,7 @@ def evaluate_on_lium(
     mode: EvaluationMode = "full",
     session_seconds: int | None = None,
     session_max_cost: float | None = None,
+    prepared_round: RoundPlan | None = None,
 ) -> LocalEvaluationReport:
     if not SSH_PRIVATE_KEY.expanduser().is_file() or not shutil.which("ssh"):
         raise ValueError("Configure an existing SSH private key and install OpenSSH before renting")
@@ -267,7 +270,7 @@ def evaluate_on_lium(
     provider = LiumClient(api_key, max_cost)
     with locked(state_path):
         saved = json.loads(state_path.read_bytes()) if state_path.exists() else None
-        frozen_plan = None
+        frozen_plan = prepared_round
         if saved is not None and saved["inputs"].get("dataset_plan") is not None:
             frozen_plan = RoundPlan.model_validate(saved["inputs"]["dataset_plan"])
         request, paths = inputs(

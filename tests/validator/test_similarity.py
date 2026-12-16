@@ -25,12 +25,12 @@ def target(**updates):
             Workload(
                 name="test",
                 concurrency=1,
-                requests=1,
+                requests=2,
                 output_tokens=1,
-                weight=1,
                 prompts=("test",),
             ),
         ),
+        public_reference={"artifact": "e" * 64},
     )
     return value.model_copy(update=updates)
 

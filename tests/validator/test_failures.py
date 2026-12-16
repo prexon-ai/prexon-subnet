@@ -2,10 +2,9 @@ import pytest
 
 from shared.checkpoints import checkpoint_schema
 from shared.contracts import Commitment, Qualification
-from tests.factories import evidence, job, target
+from tests.factories import evidence, target
 from tests.integration.test_controller import setup_pipeline
 from tests.validator.test_state import admit
-from validator.competition import score_evidence
 from validator.config import PUBLISH_SECONDS, SESSION_RETRY_SECONDS
 from validator.controller import Controller
 
@@ -84,21 +83,6 @@ def test_repackaged_identical_weights_do_not_create_a_second_claim(tmp_path):
     assert state.submissions()[-1]["status"] == "rejected"
 
 
-def test_missing_public_evidence_and_bad_slo_do_not_win():
-    from shared.targets import PublicReference
-    from tests.factories import job
-    from validator.competition import score_evidence
-
-    t = target().model_copy(update={"public_reference": PublicReference(artifact="e" * 64)})
-    j = job(t)
-    assert score_evidence(j, evidence(j)).outcome == "inconclusive"
-    t = target()
-    w = t.workloads[0].model_copy(update={"max_p95_latency_seconds": 0.1})
-    t = t.model_copy(update={"workloads": (w, t.workloads[1])})
-    j = job(t)
-    assert score_evidence(j, evidence(j)).reason == "service_requirement_failed"
-
-
 def test_catching_up_chain_history_uses_fresh_ownership_for_emissions(tmp_path):
     controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
     controller.tick(21600)
@@ -169,12 +153,6 @@ def test_disabling_all_models_clears_previously_initialized_weights(tmp_path):
     assert chain.published[-1] == {1: 0.5, 0: 0.5}
     disabled.tick(21600 + 2 * PUBLISH_SECONDS + 2)
     assert chain.published[-1] == {0: 1.0}
-
-
-def test_reference_failure_is_inconclusive_instead_of_candidate_loss():
-    j = job()
-    result = evidence(j).model_copy(update={"reference_correctness_passed": False})
-    assert score_evidence(j, result).outcome == "inconclusive"
 
 
 def test_crash_between_job_creation_and_upload_is_recovered(tmp_path):

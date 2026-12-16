@@ -50,11 +50,11 @@ Check your head against the current winner on a rented GPU before submitting:
 
 ```bash
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/head \
-  --mode compare --incumbent-head /path/winner-head
+  --mode full --incumbent-head /path/winner-head
 ```
 
-It reports your head's speed divided by the winner's, and whether it clears the
-validator's 1.5% margin. Add `--size light` for a cheaper screening run. See
+It reports both heads' acceptance length (tokens per verify step), your gain per prompt
+over the winner, and whether it clears the validator's 1.5% margin. Add `--size light` for a cheaper screening run. See
 [evaluation](evaluation.md) for setup, how to download the winner head and the other
 modes.
 
@@ -121,6 +121,6 @@ it on CPU and adds it to the queue. A GPU session starts when 10 heads are ready
 hours after the oldest one arrived. That is when evaluation starts, not when it ends.
 
 The [dashboard](https://dashboard.prexonai.com) lists every queued and evaluated head
-with its hotkey, UID and submission time, then its result and speedup. Your checkpoint
+with its hotkey, UID and submission time, then its result and acceptance length. Your checkpoint
 and detailed measurements stay private unless your head wins, when the package is
 published. Reasons for losses are not published.

@@ -11,62 +11,50 @@ from shared.contracts import Measurement
 from shared.targets import FrozenModel, TargetConfig
 
 
-class ThroughputSummary(FrozenModel):
-    scores: dict[str, float]
-    threshold: float
+class AcceptanceSummary(FrozenModel):
+    # Output tokens per verify step for each head; the target alone makes 1.
+    lengths: dict[str, float]
+    # The smallest lower confidence bound of the candidate's per-prompt gain over a reference.
     lower_gain: float
 
 
-def throughput_summary(
-    target: TargetConfig,
-    measurements: tuple[Measurement, ...],
-    arms: tuple[str, ...],
-    *,
-    baseline: str = "target",
-) -> ThroughputSummary:
-    # Local compare mode scores the candidate against the winner head instead of target-only.
+def acceptance_summary(
+    target: TargetConfig, measurements: tuple[Measurement, ...], arms: tuple[str, ...]
+) -> AcceptanceSummary:
+    """Compare heads prompt by prompt: each prompt's gain is the reference's verify steps over
+    the candidate's, for the same output tokens. Live serving makes a prompt's steps vary from
+    run to run, so the bound comes from the spread over all prompts."""
+    references = [arm for arm in arms if arm != "candidate"]
     if (
-        not {baseline, "candidate"}.issubset(arms)
+        "candidate" not in arms
+        or not references
         or len(set(arms)) != len(arms)
-        or not set(arms).issubset({"target", "candidate", "public", "incumbent"})
+        or not set(arms).issubset({"candidate", "public", "incumbent"})
     ):
         raise ValueError("Invalid measured configurations")
-    repeats = target.policy.repeats
-    expected = {(w.name, r, arm) for w in target.workloads for r in range(repeats) for arm in arms}
-    rows: dict[tuple[str, int, str], Measurement] = {
-        (m.workload, m.repeat, m.arm): m for m in measurements
-    }
-    if len(rows) != len(measurements) or rows.keys() != expected:
+    (workload,) = target.workloads
+    rows: dict[tuple[str, str], Measurement] = {(m.workload, m.arm): m for m in measurements}
+    if len(rows) != len(measurements) or rows.keys() != {(workload.name, a) for a in arms}:
         raise ValueError("Missing, duplicate, or unexpected measurements")
-    for w in target.workloads:
-        for r in range(repeats):
-            for arm in arms:
-                m = rows[w.name, r, arm]
-                if (
-                    m.output_tokens != w.requests * w.output_tokens
-                    or m.expected_tokens != m.output_tokens
-                ):
-                    raise ValueError("Incomplete output budget")
-    logs = {
-        arm: [
-            sum(w.weight * math.log(rows[w.name, r, arm].throughput) for w in target.workloads)
-            for r in range(repeats)
-        ]
-        for arm in arms
-    }
-    base = mean(logs[baseline])
-    scores = {arm: math.exp(mean(values) - base) for arm, values in logs.items()}
-    references = [arm for arm in arms if arm != "candidate"]
-    quantile = float(
-        student_t.ppf(1 - (1 - target.policy.confidence) / len(references), repeats - 1)
-    )
+    budget = workload.requests * workload.output_tokens
+    steps = {}
+    for arm in arms:
+        m = rows[workload.name, arm]
+        if (
+            m.output_tokens != budget
+            or m.expected_tokens != budget
+            or len(m.request_steps) != workload.requests
+            or max(m.request_steps) > workload.output_tokens
+        ):
+            raise ValueError("Incomplete output budget or verify step counts")
+        steps[arm] = m.request_steps
+    n = workload.requests
+    quantile = float(student_t.ppf(1 - (1 - target.policy.confidence) / len(references), n - 1))
     lower_bounds = []
     for arm in references:
-        differences = [c - ref for c, ref in zip(logs["candidate"], logs[arm], strict=True)]
-        lower = mean(differences) - quantile * stdev(differences) / math.sqrt(repeats)
-        lower_bounds.append(math.exp(lower))
-    return ThroughputSummary(
-        scores=scores,
-        threshold=max(1.0, *(scores[a] for a in references)),
+        gains = [math.log(r / c) for r, c in zip(steps[arm], steps["candidate"], strict=True)]
+        lower_bounds.append(math.exp(mean(gains) - quantile * stdev(gains) / math.sqrt(n)))
+    return AcceptanceSummary(
+        lengths={arm: budget / sum(counts) for arm, counts in steps.items()},
         lower_gain=min(lower_bounds),
     )

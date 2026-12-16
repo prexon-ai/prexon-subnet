@@ -13,7 +13,7 @@ from shared.checkpoints import checkpoint_schema, sha256_file
 from shared.contracts import Commitment, Qualification
 from shared.targets import PublicReference, SimilarityPolicy
 from shared.uploads import submission_key
-from tests.factories import make_checkpoint, provenance, target
+from tests.factories import make_checkpoint, provenance, public_head, target
 from validator.similarity import fingerprint
 
 
@@ -61,6 +61,8 @@ def setup_intake(
         profile = profile.model_copy(
             update={"public_reference": PublicReference(artifact=reference_artifact)}
         )
+    else:
+        profile = public_head(tmp_path, store, profile)
     if near:
         profile = profile.model_copy(
             update={
@@ -170,6 +172,7 @@ def test_different_approved_layout_is_not_blocked_by_public_reference(tmp_path):
 def test_remote_staging_binds_api_authorized_competition(
     tmp_path, monkeypatch, authorization, set_config
 ):
+    import validator.submissions
     from tests.factories import target
 
     intake = setup_intake(tmp_path)
@@ -193,8 +196,11 @@ def test_remote_staging_binds_api_authorized_competition(
     set_config(UPLOAD_STAGING_ROOT=remote.root)
     monkeypatch.setattr("validator.submissions.ArtifactStore", lambda *_args, **_kwargs: remote)
     downloads = []
+    original = validator.submissions._download_package
 
-    def download(_store, _key, destination, **_):
+    def download(store, key, destination, **kwargs):
+        if store is not remote:  # the public head, from the canonical store
+            return original(store, key, destination, **kwargs)
         downloads.append(destination)
         shutil.copyfile(intake.package, destination)
 
@@ -220,7 +226,7 @@ def test_private_candidate_is_fingerprinted_and_same_verified_bytes_frozen(tmp_p
     assert prepared.commitment == intake.commitment
     assert prepared.target == intake.profile
     assert prepared.fingerprint == fingerprint(intake.head, intake.profile)
-    assert prepared.references == {}
+    assert set(prepared.references) == {intake.profile.public_reference.artifact}
     assert prepared.full_matches == {}
     assert (
         intake.store.read_bytes(f"objects/{intake.commitment.artifact}")
@@ -431,7 +437,7 @@ def test_owned_migration_snapshot_can_be_rechecked_without_miner_staging(tmp_pat
         historical_sources={intake.commitment.artifact: intake.profile},
     )
     assert prepared is not None
-    assert prepared.references == {}
+    assert set(prepared.references) == {intake.profile.public_reference.artifact}
 
 
 def test_exact_duplicate_can_finalize_without_unavailable_near_sources(tmp_path):

@@ -71,11 +71,10 @@ def test_public_cli_only_needs_competition_and_head_for_head_mode(
     assert data["mode"] == "head"
     assert data["assessment"] == "head_measured"
     assert data["score"] is None and data["decision"] is None
-    assert data["head_metrics"]["low"]["throughput_tps"] == pytest.approx(20)
-    assert all(draft is not None for draft, *_ in calls)
+    assert data["head_metrics"]["main"]["average_acceptance_length"] == pytest.approx(2)
     assert len(calls) == 1
     console = capsys.readouterr().out
-    assert "20.000" in console
+    assert "acceptance length 2.000" in console
     assert "speedup" not in console.lower()
     # Repeating a completed development command measures again and preserves both reports.
     main()
@@ -120,7 +119,7 @@ def test_cli_runs_single_submission_round_without_production_side_effects(
     argv = evaluate_argv(
         head,
         *("--target-path", str(snapshot), "--mode", "full", "--seed", "7"),
-        *("--public-head", str(head), "--incumbent-head", str(head)),
+        *("--public-head", str(head)),
         competition=config.model_dump(mode="json"),
     )
     monkeypatch.setattr(sys, "argv", argv)
@@ -136,19 +135,13 @@ def test_cli_runs_single_submission_round_without_production_side_effects(
     data = json.loads(next((tmp_path / "reports/full").glob("*.json")).read_bytes())
     assert data["authoritative"] is False
     assert data["purpose"] == "development" and data["submission_count"] == 1
-    assert set(data["checkpoints"]) == {"candidate", "public", "incumbent"}
+    assert set(data["checkpoints"]) == {"candidate", "public"}
     assert data["decision"]["outcome"] == "won"
     assert data["score"] == pytest.approx(2)
-    assert data["scores"]["public"] == pytest.approx(1.8)
-    assert {row["arm"] for row in data["measurements"]} == {
-        "candidate",
-        "target",
-        "public",
-        "incumbent",
-    }
-    assert any(draft is None for draft, *_ in calls)
+    assert data["scores"]["public"] == pytest.approx(1.6)
+    assert [row["arm"] for row in data["measurements"]] == ["candidate", "public"]
     assert data["seed"] == "7" and data["qualification_passed"] is False
-    assert "2.000x" in capsys.readouterr().out
+    assert "at least 1.250x" in capsys.readouterr().out
     assert all(call[2]["port"] == 30000 for call in calls)
     assert not list(tmp_path.rglob("*.sqlite*"))
 
@@ -175,30 +168,51 @@ def test_cli_writes_inconclusive_report_and_returns_nonzero_on_runtime_failure(
     assert report["decision"] is None
 
 
-def test_cli_compares_your_head_with_the_winner_head(tmp_path, monkeypatch, capsys, pod):
-    from tests.factories import make_checkpoint
+def test_cli_measures_a_head_on_a_finished_sessions_prompts(tmp_path, monkeypatch, capsys, pod):
+    from evaluation.datasets.sampling import select_round
+    from tests.evaluation.test_datasets import dataset_target, prepared_pool
 
     head, snapshot, calls = pod
-    winner = make_checkpoint(tmp_path / "winner")
-    argv = evaluate_argv(head, "--mode", "compare", "--target-path", str(snapshot))
-    monkeypatch.setattr(sys, "argv", argv)
+    _, datasets = prepared_pool(tmp_path / "datasets")
+    competition = dataset_target(datasets)
+    plan = select_round(competition, tmp_path / "datasets", "session-seed")
+    prompts = tmp_path / "prompts.json"
+    prompts.write_text(json.dumps({"plan": plan.identity, "seed": "session-seed"}))
+    argv = evaluate_argv(
+        head,
+        *("--target-path", str(snapshot), "--prompts", str(prompts)),
+        competition=competition.model_dump(mode="json"),
+    )
+    monkeypatch.setattr(sys, "argv", [*argv, "--seed", "7"])
     with pytest.raises(SystemExit):
         main()
-    assert "--incumbent-head" in capsys.readouterr().err
-    monkeypatch.setattr(sys, "argv", [*argv, "--incumbent-head", str(winner)])
+    assert "leave out --seed" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", argv)
     main()
-    out = capsys.readouterr().out
-    data = json.loads(next((tmp_path / "reports/compare").glob("*.json")).read_bytes())
-    assert data["mode"] == "compare" and data["assessment"] == "passes_local_checks"
-    assert set(data["checkpoints"]) == {"candidate", "incumbent"}
-    assert "low: yours 20.000 tokens/s, winner 19.000 tokens/s (1.053x)" in out
-    assert "Your head / winner: 1.053x" in out and "needs more than 1.015x" in out
+    data = json.loads(next((tmp_path / "reports/head").glob("*.json")).read_bytes())
+    assert data["seed"] == "session-seed" and data["assessment"] == "head_measured"
+    assert data["dataset_selection"]["plan_digest"] == plan.identity
+    # A session of another benchmark (here, another plan) is refused before measuring.
+    prompts.write_text(json.dumps({"plan": "f" * 64, "seed": "session-seed"}))
+    with pytest.raises(SystemExit):
+        main()
+    assert "different benchmark" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("size", ["light", "smoke"])
 def test_cli_records_the_run_size(tmp_path, monkeypatch, capsys, pod, size):
     head, snapshot, calls = pod
-    argv = evaluate_argv(head, "--mode", "full", "--size", size, "--target-path", str(snapshot))
+    argv = evaluate_argv(
+        head,
+        "--mode",
+        "full",
+        "--size",
+        size,
+        "--target-path",
+        str(snapshot),
+        "--public-head",
+        str(head),
+    )
     monkeypatch.setattr(sys, "argv", argv)
     main()
     out = capsys.readouterr().out

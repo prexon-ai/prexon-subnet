@@ -18,11 +18,11 @@ from evaluation.process import terminate_process_group
 from shared.contracts import Measurement
 from shared.targets import TargetConfig, Workload
 
-Arm = Literal["target", "candidate", "public", "incumbent"]
+Arm = Literal["candidate", "public", "incumbent"]
 
 
 def server_command(
-    target: TargetConfig, port: int, draft: Path | None, target_path: Path | None = None
+    target: TargetConfig, port: int, draft: Path, target_path: Path | None = None
 ) -> list[str]:
     command = [
         sys.executable,
@@ -56,18 +56,17 @@ def server_command(
         if target_path is None:
             raise ValueError("A tokenizer subfolder needs the staged target")
         command += ["--tokenizer-path", str(target_path / target.tokenizer_subfolder)]
-    command += target.server_args
-    if draft is not None:
-        command += [
-            "--speculative-algorithm",
-            "DFLASH",
-            "--speculative-draft-model-path",
-            str(draft),
-            "--speculative-num-draft-tokens",
-            str(target.draft_tokens),
-            *target.draft_server_args,
-        ]
-    return command
+    return [
+        *command,
+        *target.server_args,
+        "--speculative-algorithm",
+        "DFLASH",
+        "--speculative-draft-model-path",
+        str(draft),
+        "--speculative-num-draft-tokens",
+        str(target.draft_tokens),
+        *target.draft_server_args,
+    ]
 
 
 class SGLangClient:
@@ -103,12 +102,7 @@ class SGLangClient:
             raise ValueError("Incomplete or inconsistent output token budget")
         return tuple(ids), metadata
 
-    async def measure(
-        self,
-        workload: Workload,
-        repeat: int,
-        arm: Arm,
-    ) -> Measurement:
+    async def measure(self, workload: Workload, arm: Arm) -> Measurement:
         flush = await self.client.post("/flush_cache")
         flush.raise_for_status()
         semaphore = asyncio.Semaphore(workload.concurrency)
@@ -141,9 +135,11 @@ class SGLangClient:
             return sum(values)
 
         steps = counter("spec_verify_ct")
+        per_request = tuple(
+            v for item in metadata if type(v := item.get("spec_verify_ct")) is int and v >= 1
+        )
         measurement = Measurement(
             workload=workload.name,
-            repeat=repeat,
             arm=arm,
             output_tokens=sum(len(ids) for ids, _ in results),
             expected_tokens=workload.requests * workload.output_tokens,
@@ -152,6 +148,7 @@ class SGLangClient:
             accepted_tokens=counter("spec_num_correct_drafts"),
             drafted_tokens=counter("spec_num_proposed_drafts"),
             verify_steps=steps if steps else None,
+            request_steps=per_request if len(per_request) == len(metadata) else (),
         )
         return measurement
 
@@ -159,7 +156,7 @@ class SGLangClient:
 @asynccontextmanager
 async def launch_server(
     target: TargetConfig,
-    draft: Path | None,
+    draft: Path,
     log_path: Path,
     deadline: float,
     *,

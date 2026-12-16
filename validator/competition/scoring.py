@@ -39,14 +39,12 @@ def score_evidence(job: EvaluationJob, result: EvaluationResult) -> Decision:
             or selection is None
             or job.expected_dataset_selection is None
             or selection != job.expected_dataset_selection
-            or selection.manifest != target.datasets.manifest
+            or selection.datasets != target.datasets.digest
             or selection.plan_digest != job.dataset_plan_digest
             or selection.seed != seed_digest(target, context.seed(target.identity))
         ):
             return inconclusive("dataset_selection_mismatch")
-    arms = ["target", "candidate"]
-    if target.public_reference is not None:
-        arms.append("public")
-    if job.incumbent_artifact is not None:
-        arms.append("incumbent")
-    return score_benchmark(target, result, tuple(arms))
+    # The public head is the first winner (it earns nothing): once a miner's head has won,
+    # that head alone is the bar.
+    reference = "public" if job.incumbent_artifact is None else "incumbent"
+    return score_benchmark(target, result, ("candidate", reference))
