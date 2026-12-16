@@ -30,10 +30,21 @@ class RoundContext(FrozenModel):
         ).hexdigest()
 
 
+class PromptOrigin(FrozenModel):
+    """Where a drawn prompt came from: one row of a pinned dataset file, and its request."""
+
+    repo_id: str
+    revision: Revision
+    file: str
+    row: int = Field(ge=0)
+    request: int = Field(ge=0)
+
+
 class Prompt(FrozenModel):
     category: Name
     bucket: Name
     input_ids: tuple[Annotated[int, Field(ge=0)], ...] = Field(min_length=1)
+    origin: PromptOrigin
 
     @property
     def identity(self) -> str:
@@ -49,7 +60,8 @@ class SelectedWorkload(FrozenModel):
 
 class DatasetEvidence(FrozenModel):
     version: Literal[1] = 1
-    manifest: Digest
+    # The hash of the competition's dataset settings (DatasetConfig.digest).
+    datasets: Digest
     plan_digest: Digest
     seed: Digest
     workloads: tuple[SelectedWorkload, ...]
@@ -59,7 +71,7 @@ class DatasetEvidence(FrozenModel):
 
 class RoundPlan(FrozenModel):
     version: Literal[1] = 1
-    manifest: Digest
+    datasets: Digest
     model_id: str
     revision: Revision
     seed: Digest
@@ -75,7 +87,7 @@ class RoundPlan(FrozenModel):
 
         lookup = {p.identity: p for p in self.prompts}
         return DatasetEvidence(
-            manifest=self.manifest,
+            datasets=self.datasets,
             plan_digest=self.identity,
             seed=self.seed,
             workloads=self.workloads,

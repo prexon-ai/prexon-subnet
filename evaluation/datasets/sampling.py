@@ -1,17 +1,26 @@
-"""Versioned sampling without replacement and immutable request plans."""
+"""Seeded random prompts from pinned datasets, and immutable request plans."""
 
 from __future__ import annotations
 
 import hashlib
+import json
+import tempfile
 from collections import Counter
+from collections.abc import Iterator
 from fractions import Fraction
-from functools import lru_cache
+from itertools import accumulate
 from pathlib import Path
+from typing import Any
 
-from evaluation.datasets.pool import INDEX, PoolShard, load_manifest
-from shared.checkpoints import sha256_file
-from shared.datasets import DatasetEvidence, Prompt, RoundPlan, SelectedWorkload
-from shared.targets import TargetConfig
+from evaluation.datasets import draws
+from shared.datasets import (
+    DatasetEvidence,
+    Prompt,
+    PromptOrigin,
+    RoundPlan,
+    SelectedWorkload,
+)
+from shared.targets import DatasetPool, TargetConfig
 
 
 def seed_digest(target: TargetConfig, seed: str) -> str:
@@ -66,72 +75,147 @@ def indices(size: int, count: int, seed: str) -> list[int]:
     return result
 
 
-@lru_cache(maxsize=128)
-def _verified_index(path: str, size: int, mtime: int, digest: str) -> None:
-    if sha256_file(Path(path)) != digest:
-        raise ValueError("Dataset index digest mismatch")
+# Room for the chat template around a message: its token count is at most its UTF-8 bytes
+# plus this, so a row too short for every open shelf is skipped without tokenizing it.
+TEMPLATE_SLACK = 256
+# Rows longer than this many characters are past the longest shelf: never tokenized.
+LONGEST_TEXT = 100_000
 
 
-def read_prompts(root: Path, shard: PoolShard, selected: list[int]) -> list[Prompt]:
-    index_path, data_path = root / shard.index_file, root / shard.data_file
-    stat = index_path.stat()
-    if stat.st_size != shard.count * INDEX.size or data_path.stat().st_size != shard.data_bytes:
-        raise ValueError("Dataset file size/digest mismatch")
-    _verified_index(str(index_path.resolve()), stat.st_size, stat.st_mtime_ns, shard.index_sha256)
-    prompts = []
-    with index_path.open("rb") as index, data_path.open("rb") as data:
-        for number in selected:
-            index.seek(number * INDEX.size)
-            offset, length, digest = INDEX.unpack(index.read(INDEX.size))
-            data.seek(offset)
-            encoded = data.read(length)
-            if hashlib.sha256(encoded).digest() != digest:
-                raise ValueError("Dataset record digest mismatch")
-            prompt = Prompt.model_validate_json(encoded)
-            if prompt.category != shard.category or prompt.bucket != shard.bucket:
-                raise ValueError("Dataset stratum mismatch")
-            prompts.append(prompt)
-    return prompts
+def _rows(
+    files: list[tuple[str, Path]], column: str, domain: str
+) -> Iterator[tuple[str, int, str]]:
+    """Each file's rows in seeded order, the files taking turns so a round mixes them."""
+
+    def one(file: str, path: Path) -> Iterator[tuple[str, int, str]]:
+        sizes = draws.group_sizes(path)
+        offsets = list(accumulate(sizes, initial=0))
+        for group in indices(len(sizes), len(sizes), f"{domain}:{file}:groups"):
+            texts = draws.read_group(path, group, column)
+            for i in indices(len(texts), len(texts), f"{domain}:{file}:{group}"):
+                yield file, offsets[group] + i, texts[i]
+
+    streams = [one(file, path) for file, path in files]
+    while streams:
+        for stream in list(streams):
+            item = next(stream, None)
+            if item is None:
+                streams.remove(stream)
+            else:
+                yield item
+
+
+def _draw(
+    target: TargetConfig,
+    pool: DatasetPool,
+    files: list[tuple[str, Path]],
+    needed: dict[str, int],
+    tokenizer: Any,
+    domain: str,
+) -> list[Prompt]:
+    """Distinct prompts from random rows of one pool, until each length shelf is full."""
+    policy = target.datasets
+    assert policy is not None
+    requests = policy.requests[pool.category]
+    left = dict(needed)
+    found: list[Prompt] = []
+    seen: set[str] = set()
+    for file, row, text in _rows(files, pool.column, domain):
+        shelves = [b for b in policy.buckets if left.get(b.name)]
+        if not shelves:
+            break
+        if len(text) > LONGEST_TEXT or not draws.keep(text, pool.filter):
+            continue
+        request = int(hashlib.sha256(f"{domain}:{file}:{row}".encode()).hexdigest(), 16) % len(
+            requests
+        )
+        body = f"```\n{text}\n```" if pool.filter == "code" else text
+        content = f"{requests[request]}\n\n{body}"
+        if len(content.encode()) + TEMPLATE_SLACK < min(b.min_tokens for b in shelves):
+            continue
+        ids = tokenizer.apply_chat_template(
+            [{"role": "user", "content": content}],
+            tokenize=True,
+            add_generation_prompt=True,
+            return_dict=False,
+            **policy.chat_template_kwargs,
+        )
+        shelf = next((b for b in shelves if b.min_tokens <= len(ids) <= b.max_tokens), None)
+        if shelf is None:
+            continue
+        prompt = Prompt(
+            category=pool.category,
+            bucket=shelf.name,
+            input_ids=tuple(ids),
+            origin=PromptOrigin(
+                repo_id=pool.repo_id, revision=pool.revision, file=file, row=row, request=request
+            ),
+        )
+        if prompt.identity in seen:
+            continue
+        seen.add(prompt.identity)
+        left[shelf.name] -= 1
+        found.append(prompt)
+    short = sorted(name for name, count in left.items() if count)
+    if short:
+        raise ValueError(
+            f"Insufficient distinct prompts in dataset stratum {pool.category}/{short[0]}"
+        )
+    return found
 
 
 def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
+    """A round's prompts: random rows of random files of each pool, picked by the seed.
+
+    The same seed gives the same plan on any machine. Fetched files go to a temporary folder
+    in the cache and are deleted once the plan is built.
+    """
     policy = target.datasets
     if policy is None:
         raise ValueError("Target has no dataset configuration")
-    manifest = load_manifest(cache, policy.manifest)
-    recorded = manifest.config
-    if (recorded.model_id, recorded.revision, recorded.tokenizer_subfolder) != (
-        target.model_id,
-        target.revision,
-        target.tokenizer_subfolder,
-    ):
-        raise ValueError("Dataset tokenizer does not match target revision")
-    expected_buckets = {(b.name, b.min_tokens, b.max_tokens) for b in policy.buckets}
-    if expected_buckets != {(b.name, b.min_tokens, b.max_tokens) for b in manifest.config.buckets}:
-        raise ValueError("Dataset length buckets do not match preparation")
-    shards = {(s.category, s.bucket): s for s in manifest.shards}
     resolved_seed = seed_digest(target, seed)
+    tokenizer = draws.load_tokenizer(target)
+    cache.mkdir(parents=True, exist_ok=True)
     prompts: dict[str, Prompt] = {}
+    drawn: dict[int, list[str]] = {}
     workloads = []
-    # Same request count shares the same sample at every concurrency/output budget.
-    for workload in target.workloads:
-        selected = []
-        for (category, bucket), count in allocation(workload.requests, policy.mix).items():
-            shard = shards.get((category, bucket))
-            if shard is None:
-                raise ValueError(f"Missing dataset stratum {category}/{bucket}")
-            domain = f"{resolved_seed}:{workload.requests}:{category}:{bucket}"
-            for prompt in read_prompts(
-                cache / policy.manifest, shard, indices(shard.count, count, domain)
-            ):
-                prompts[prompt.identity] = prompt
-                selected.append(prompt.identity)
-        order = indices(len(selected), len(selected), f"{resolved_seed}:order:{workload.requests}")
-        workloads.append(
-            SelectedWorkload(name=workload.name, prompt_ids=tuple(selected[i] for i in order))
-        )
+    with tempfile.TemporaryDirectory(prefix=".round-", dir=cache) as temporary:
+        files: dict[str, list[tuple[str, Path]]] = {}
+        for pool in policy.pools:
+            listed = draws.list_files(pool, cache)
+            picks = indices(
+                len(listed),
+                min(pool.files_per_round, len(listed)),
+                f"{resolved_seed}:{pool.category}:files",
+            )
+            files[pool.category] = [
+                (listed[i], draws.fetch(pool, listed[i], Path(temporary))) for i in picks
+            ]
+        # Same request count shares the same sample at every concurrency/output budget.
+        for workload in target.workloads:
+            if workload.requests not in drawn:
+                shelves = allocation(workload.requests, policy.mix)
+                selected = []
+                for pool in policy.pools:
+                    needed = {b: n for (c, b), n in shelves.items() if c == pool.category}
+                    if not needed:
+                        continue
+                    domain = f"{resolved_seed}:{workload.requests}:{pool.category}"
+                    for prompt in _draw(
+                        target, pool, files[pool.category], needed, tokenizer, domain
+                    ):
+                        prompts[prompt.identity] = prompt
+                        selected.append(prompt.identity)
+                drawn[workload.requests] = selected
+            selected = drawn[workload.requests]
+            order = indices(
+                len(selected), len(selected), f"{resolved_seed}:order:{workload.requests}"
+            )
+            workloads.append(
+                SelectedWorkload(name=workload.name, prompt_ids=tuple(selected[i] for i in order))
+            )
     plan = RoundPlan(
-        manifest=policy.manifest,
+        datasets=policy.digest,
         model_id=target.model_id,
         revision=target.revision,
         seed=resolved_seed,
@@ -142,10 +226,25 @@ def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
     return plan
 
 
+def session_round(target: TargetConfig, cache: Path, published: bytes) -> tuple[str, RoundPlan]:
+    """A finished session's prompts, from the file the validator published for it: drawn
+    again with the session's seed, and checked against the plan the session used."""
+    data = json.loads(published)
+    if not isinstance(data, dict) or not isinstance(data.get("seed"), str) or "plan" not in data:
+        raise ValueError("Not a session's prompts file")
+    seed = data["seed"]
+    plan = select_round(target, cache, seed)
+    if plan.identity != data["plan"]:
+        raise ValueError(
+            "That session ran a different benchmark than this competition's current one"
+        )
+    return seed, plan
+
+
 def validate_plan(target: TargetConfig, plan: RoundPlan, seed: str) -> None:
     policy = target.datasets
-    if policy is None or (plan.manifest, plan.model_id, plan.revision, plan.seed) != (
-        policy.manifest,
+    if policy is None or (plan.datasets, plan.model_id, plan.revision, plan.seed) != (
+        policy.digest,
         target.model_id,
         target.revision,
         seed_digest(target, seed),
@@ -210,7 +309,7 @@ def validate_selection(
         if selection is not None:
             raise ValueError("Unexpected dataset evidence")
         return
-    if selection is None or selection.manifest != policy.manifest:
+    if selection is None or selection.datasets != policy.digest:
         raise ValueError("Missing or mismatched dataset evidence")
     if seed is not None and selection.seed != seed_digest(target, seed):
         raise ValueError("Dataset evidence seed mismatch")

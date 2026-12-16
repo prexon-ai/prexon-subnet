@@ -1,20 +1,35 @@
 # Datasets
 
-Benchmark prompts come from public datasets, prepared once into a prompt bank for each
-competition. Every GPU session draws fresh prompts from it, and every head and reference
-in the session gets exactly the same ones.
+Every GPU session draws new prompts at random from three large, pinned public datasets.
+There is no prompt bank to learn: a session builds 2,000 prompts from a few files picked
+out of thousands, and every head and reference in the session gets exactly the same ones.
 
 ## Sources
 
-| Source | Prompt used | Ignored |
-| --- | --- | --- |
-| [WildChat](https://huggingface.co/datasets/allenai/WildChat-4.8M) | The conversation up to its last user turn | The final assistant answer |
-| [OpenCodeInstruct](https://huggingface.co/datasets/nvidia/OpenCodeInstruct) | `input` | Stored code, tests and judgments |
-| [OpenMathReasoning](https://huggingface.co/datasets/nvidia/OpenMathReasoning) | `problem`, once per problem | Solutions and answers |
+| Category | Dataset | Drawn from | Size |
+| --- | --- | --- | --- |
+| chat | [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) | Web pages, mostly sentences | 27,468 files |
+| code | [The Stack (dedup)](https://huggingface.co/datasets/bigcode/the-stack-dedup) | Source files in 20 programming languages | 1,429 files |
+| math | [FineMath](https://huggingface.co/datasets/HuggingFaceTB/finemath) (`finemath-3plus`) | Maths web pages | 128 files |
 
-Dataset answers are never used: every head and reference generates live with the target.
-These datasets are public training material, so a miner may have trained on some of the
-prompts. Exact duplicates are removed; near-duplicates may remain.
+Each prompt is one row under a request from its category's list, such as "Summarize this
+in a few sentences.", "Review this code and point out bugs or risky parts." or "Solve the
+problem in this text step by step." Code is shown as a code block. The datasets, their
+revisions, folders and request lists are in `competitions/shared.json`.
+
+Rows that make poor prompts are skipped, never cut:
+
+- Chat and maths: pages whose text is mostly menus, link lists or tables (less than half
+  of it in lines of eight or more words).
+- Code: minified or data files (a line over 1,000 characters, or under a quarter letters
+  and digits).
+- Anything that looks like a leaked key or token.
+
+Every head and reference generates live with the target; dataset text is only the input.
+
+The Stack is gated. To draw prompts yourself (`prexon-evaluate`), accept its terms at
+https://huggingface.co/datasets/bigcode/the-stack-dedup with the account of your
+`HF_TOKEN`, and give a fine-grained token read access to public gated repositories.
 
 ## Mix
 
@@ -23,13 +38,12 @@ A session's prompts follow these percentages by category and length (set in
 
 | % of prompts | short | medium | long | total |
 | --- | --- | --- | --- | --- |
-| chat | 10 | 10 | 30 | 50 |
-| code | 10 | 20 | | 30 |
-| math | 20 | | | 20 |
-| total | 40 | 30 | 30 | 100 |
+| chat | 15 | 15 | 20 | 50 |
+| code | 10 | 10 | 10 | 30 |
+| math | 7 | 7 | 6 | 20 |
+| total | 32 | 32 | 36 | 100 |
 
-Long prompts are all chat, because code questions are almost never long and maths
-problems rarely pass 512 tokens. Lengths count the chat template's tokens:
+Lengths count the chat template's tokens:
 
 | Length | Input tokens |
 | --- | --- |
@@ -37,30 +51,14 @@ problems rarely pass 512 tokens. Lengths count the chat template's tokens:
 | medium | 513–2048 |
 | long | 2049–6144 |
 
-Prompts outside these ranges are skipped, not cut. A mix that asks for a shelf the bank
-doesn't have, or one too small, fails instead of quietly changing the shares.
+The template is the target's, with the competition's `chat_template_kwargs` (for Qwen4,
+`{"reasoning_effort": "xhigh"}`) and remote code disabled. A row is drawn into the first
+length it fits whose share is not yet full. A session fails, and is retried, rather than
+quietly change the shares.
 
-## Prepare a prompt bank
-
-This runs on CPU and downloads the datasets and the target's tokenizer, not its weights:
-
-```bash
-uv sync --frozen --extra datasets
-uv run prexon-evaluate prepare-datasets --competition RadixArk/Qwen4-35B-A3B-NVFP4
-```
-
-It applies the target's chat template with the competition's `chat_template_kwargs` (for
-Qwen4, `{"reasoning_effort": "xhigh"}`) and remote code disabled. The first run takes a
-lot of CPU time, bandwidth and disk. The result is the same for any number of `--workers`.
-
-It prints a manifest SHA-256 and writes the bank to `runtime/datasets/<manifest>/`. Put
-the SHA-256 in the competition's `datasets.manifest`. Never change a finished bank: new
-sources, lengths or rendering mean a new bank, and a new qualification. `DATASET_CACHE`
-in `evaluation/config.py` sets where banks live.
-
-Each workload needs at least `min_unique_prompts` (64) requests. A workload never
-repeats a prompt; the 3 rounds of a session reuse the same prompts, so differences
-between rounds measure run-to-run noise.
+Each workload needs at least `min_unique_prompts` (64) requests. A workload never repeats
+a prompt, and every head in a session serves the same prompts, so heads are compared
+prompt by prompt.
 
 ## How a session's prompts are chosen
 
@@ -68,11 +66,52 @@ between rounds measure run-to-run noise.
 2. It records the latest finalized block as the cutoff, then waits until the next block
    is finalized.
 3. That block's hash, the subnet and the competition's profile form the seed.
-4. Prompts are drawn without replacement from the bank with that seed, and saved as the
-   session's plan before any GPU is rented.
+4. The seed picks the files (one FineWeb file, four Stack files, one FineMath file), the
+   order their rows are read in and each row's request. The validator downloads the
+   files (about 3.5 GB), tokenizes rows until every share is full, deletes the files, and
+   saves the result as the session's plan before any GPU is rented. This takes a minute
+   or two on a CPU.
 
 Nobody can know the prompts before the submissions are frozen, and anyone can recompute
 the seed from the chain. Only the selected prompts' token IDs go to the GPU.
 
-`prexon-evaluate` uses `--seed` (default `42`) instead of a chain block. The dashboard
-shows aggregate measurements, never the prompts.
+`prexon-evaluate` uses `--seed` (default `42`) instead of a chain block, and draws the
+same way (`uv sync --frozen --extra datasets`). With a finished session's seed, or its
+prompts link (`--prompts`), it draws that session's prompts again.
+
+## After a session
+
+Once a session is over, the validator publishes where its prompts came from at
+`https://s3.hippius.com/prexon-public/prompts/<sha256>.json`; the dashboard links it from
+each evaluation, with the seed block. It holds:
+
+- `plan`: the SHA-256 of the session's plan, the `dataset_plan_digest` in the session's
+  [ledger records](api.md).
+- `seed`, derived from the session's seed block and profile (the round context in those
+  records). `prexon-evaluate --seed` or `--prompts` draws the same plan with it; see
+  [evaluation](evaluation.md#a-sessions-prompts).
+- `prompts`: each prompt's `id` (SHA-256 of its token IDs as compact JSON), category,
+  length bucket and `origin`: the dataset, revision, file and row it was built from, and
+  which request of its category's list it was given.
+- `workloads`: which prompts each workload served, in order, by `id`.
+
+The text itself is not republished: it belongs to the pages' and files' authors under
+each dataset's licence. To read a prompt, fetch its row:
+
+```python
+import json, urllib.request
+from huggingface_hub import hf_hub_download
+import pyarrow.parquet as pq
+
+published = json.load(
+    urllib.request.urlopen("https://s3.hippius.com/prexon-public/prompts/<sha256>.json")
+)
+origin = published["prompts"][0]["origin"]
+path = hf_hub_download(
+    origin["repo_id"], origin["file"], repo_type="dataset", revision=origin["revision"]
+)
+print(pq.read_table(path).to_pylist()[origin["row"]])
+```
+
+The next session draws other files with a new seed, so a published session gives no head
+an advantage.
