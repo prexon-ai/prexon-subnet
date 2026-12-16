@@ -6,10 +6,12 @@ import pytest
 
 from shared.artifacts import ArtifactStore
 from shared.datasets import RoundContext
+from shared.releases import WinnerRelease
 from tests.factories import evidence, target
 from tests.validator.test_state import admit
 from validator.competition import emission_weights, score_evidence
 from validator.config import BURN_UID, NETUID, NETWORK
+from validator.dashboard import publish_snapshot
 from validator.ledger import LedgerRecord, publish_ledger, replay, run_light
 from validator.state import State
 
@@ -136,3 +138,26 @@ def test_records_and_profiles_of_the_retired_timed_method_are_left_unread(tmp_pa
     retired(win)
     with pytest.raises(ValueError, match="retired timed method"):
         publish_ledger(state, public, (t,), 21800)
+
+
+def test_the_snapshot_reads_only_a_winners_win(tmp_path):
+    state, public, t = decided(tmp_path)
+    win, loss = state.evaluations()
+    award = state.awards()[0]
+    url = f"https://checkpoints.example/winners/{award.artifact}.tar.gz"
+    state.record_publication(
+        WinnerRelease(
+            submission_id=award.submission_id,
+            source_artifact=award.artifact,
+            artifact=award.artifact,
+            checkpoint_url=url,
+            published_at=1,
+        )
+    )
+    # An earlier evaluation of the winner, stored by the retired timed method, no longer parses.
+    state.connection.execute(
+        "UPDATE jobs SET submission_id=?, status='retired', result=? WHERE id=?",
+        (win["submission_id"], json.dumps({"repeat": 0}), loss["id"]),
+    )
+    snapshot = publish_snapshot(state, public, (t,), {1: "miner1", 2: "miner2"}, {}, 21700, 1)
+    assert [e.job_id for e in snapshot.evaluations] == [win["id"]]

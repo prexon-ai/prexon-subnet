@@ -77,12 +77,11 @@ def publish_snapshot(
         )
     evaluations = []
     for row in state.evaluations():
-        if row["submission_id"] not in releases:
+        # Only wins are read: a winner's earlier evaluations may predate the current contracts.
+        if row["submission_id"] not in releases or row["status"] != "won":
             continue
         result = EvaluationResult.model_validate_json(row["result"])
         decision = Decision.model_validate_json(row["decision"])
-        if decision.outcome != "won":
-            continue
         measured = EvaluationJob.model_validate_json(row["job"]).target
         evaluations.append(
             PublicEvaluation(
