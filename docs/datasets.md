@@ -79,9 +79,10 @@ the seed from the chain. Only the selected prompts' token IDs go to the GPU.
 same way (`uv sync --frozen --extra datasets`). With a finished session's seed, or its
 prompts link (`--prompts`), it draws that session's prompts again.
 
-## After a session
+## After a session's first verdict
 
-Once a session is over, the validator publishes where its prompts came from at
+Once a session has decided its first head, the validator publishes where its prompts
+came from at
 `https://s3.hippius.com/prexon-public/prompts/<sha256>.json`; the dashboard links it from
 each evaluation, with the seed block. It holds:
 

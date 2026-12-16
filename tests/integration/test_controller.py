@@ -351,7 +351,7 @@ def test_nothing_private_about_a_job_reaches_public_storage(tmp_path):
         # but never a link into private storage.
         hidden = ("file://", "wallet", "job.json")
         if "ledger" not in path.relative_to(tmp_path / "public").parts:
-            # Prompts are published only once their session is over (prompts/, not here).
+            # A session's prompts are published under prompts/, not here.
             hidden += ("candidate_url", "qualification_url", "input_ids", "hidden", "secret")
         for private in hidden:
             assert private not in text, (path.name, private)

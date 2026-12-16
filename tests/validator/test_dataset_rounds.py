@@ -84,11 +84,11 @@ def test_round_waits_for_future_entropy_freezes_members_and_survives_restart(tmp
     assert state.session(session["id"])["sampling"] == original["sampling"]
 
 
-def test_a_finished_sessions_prompts_and_seed_are_published(tmp_path, monkeypatch):
+def test_a_sessions_prompts_and_seed_are_published_with_its_first_verdict(tmp_path, monkeypatch):
     _, manifest = prepared_pool(tmp_path / "datasets")
     target = dataset_target(manifest)
     state = State(tmp_path / "state.sqlite")
-    admit(state, target, 1)
+    admit(state, target, 1), admit(state, target, 2)
     store, chain = ArtifactStore(str(tmp_path / "artifacts")), Chain()
     provider = RentalBoundary(store)
     monkeypatch.setattr(Controller, "_qualified", lambda *args: True)
@@ -99,9 +99,10 @@ def test_a_finished_sessions_prompts_and_seed_are_published(tmp_path, monkeypatc
     job = provider.jobs[0]
     public = tmp_path / "public"
     key = f"prompts/{job.dataset_plan_digest}.json"
-    assert not (public / key).exists()  # not while the session runs
+    assert not (public / key).exists()  # not before the session's first verdict
     state.complete_job(job, evidence(job), Decision(outcome="lost", reason="test"), 21602)
-    controller.tick(21602)  # nothing left: the session ends
+    controller.tick(21602)  # the first verdict; the session goes on with the second head
+    assert state.active_sessions() and state.running_job(job.session_id)
     published = json.loads((public / key).read_text())
     # The digest its ledger records name, a seed anyone can recompute from block 111, and
     # where each prompt came from: its dataset row, not its text.

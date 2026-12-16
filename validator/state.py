@@ -979,16 +979,17 @@ class State:
             )
         ]
 
-    def finished_plans(self) -> list[tuple[str, str]]:
-        """The prompt plans of finished sessions that ran an evaluation, each with its
-        session's seed (what prexon-evaluate --seed takes), oldest first."""
+    def revealed_plans(self) -> list[tuple[str, str]]:
+        """The prompt plans of sessions that have decided a head (or finished after running
+        one), each with its session's seed (what prexon-evaluate --seed takes), oldest first.
+        A session's heads are fixed when it starts, so its prompts can be shown mid-session."""
         return [
             (str(row[0]), RoundContext.model_validate_json(row[1]).seed(str(row[2])))
             for row in self.connection.execute(
                 "SELECT dataset_plan_digest,sampling,profile_id FROM sessions s "
-                "WHERE state='finished' "
-                "AND dataset_plan_digest IS NOT NULL "
-                "AND EXISTS (SELECT 1 FROM jobs j WHERE j.session_id=s.id) ORDER BY finished_at"
+                "WHERE dataset_plan_digest IS NOT NULL AND EXISTS (SELECT 1 FROM jobs j "
+                "WHERE j.session_id=s.id AND (s.state='finished' OR j.decision IS NOT NULL)) "
+                "ORDER BY s.rowid"
             )
         ]
 

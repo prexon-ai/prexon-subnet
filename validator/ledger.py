@@ -100,14 +100,14 @@ def prompts_key(plan_digest: str) -> str:
 def publish_prompts(
     state: State, private: ArtifactStore, public: ArtifactStore, now: float
 ) -> None:
-    """Once a session is over, publish where each of its prompts came from, not the text.
+    """From a session's first verdict, publish where each of its prompts came from, not the text.
 
     Each prompt is named by its ID (as the ledger's prompt IDs) and its origin: the dataset
     file, row and request it was built from. With the session's seed, anyone can draw the
     same prompts again (prexon-evaluate --prompts or --seed), and no page or source file is
     republished under its owner's licence.
     """
-    for digest, seed in state.finished_plans():
+    for digest, seed in state.revealed_plans():
         key = prompts_key(digest)
         if state.metadata(f"published:{key}") or state.metadata(f"unpublishable:{key}"):
             continue
