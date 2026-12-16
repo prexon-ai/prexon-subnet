@@ -79,8 +79,8 @@ async def run_job(
             if plan.evidence() != job.expected_dataset_selection:
                 raise ValueError("Dataset plan selection does not match job")
         paths: dict[Arm, Path] = {}
+        # The reference runs first: the session opens by measuring the score to beat.
         artifacts: list[tuple[Arm, str | None, str | None]] = [
-            ("candidate", job.candidate_url, job.commitment.artifact),
             (
                 "public",
                 job.public_url,
@@ -90,6 +90,7 @@ async def run_job(
                 else None,
             ),
             ("incumbent", job.incumbent_url, job.incumbent_artifact),
+            ("candidate", job.candidate_url, job.commitment.artifact),
         ]
         staging_started = time.perf_counter()
         for arm, url, digest in artifacts:

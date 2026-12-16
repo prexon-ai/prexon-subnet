@@ -132,7 +132,7 @@ def test_worker_collects_complete_evidence_and_separate_operational_timings(tmp_
     monkeypatch.setattr("evaluation.measurement.launch_server", server)
     result = asyncio.run(run_job(j, tmp_path / "worker", allow_file=True))
     assert result.status == "complete", result.error_code
-    assert [m.arm for m in result.measurements] == ["candidate", "public"]
+    assert [m.arm for m in result.measurements] == ["public", "candidate"]
     assert result.timings.total_seconds > 0
     assert result.timings.engine_startup_seconds > 0
     assert result.timings.target_staging_seconds > 0

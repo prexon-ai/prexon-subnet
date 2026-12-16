@@ -148,12 +148,12 @@ def test_worker_runs_each_head_once_and_records_steps_per_request(tmp_path, monk
     reports = []
     result = asyncio.run(run_job(j, tmp_path / "worker", allow_file=True, progress=reports.append))
     assert result.status == "complete", result.error_code
-    # Before and after each head, in run order: the candidate first, then the public head.
+    # Before and after each head, in run order: the public head first, then the candidate.
     assert [[(h.arm, h.status, h.acceptance_length) for h in r.heads] for r in reports] == [
-        [("candidate", "running", None), ("public", "waiting", None)],
-        [("candidate", "done", 2.0), ("public", "waiting", None)],
-        [("candidate", "done", 2.0), ("public", "running", None)],
-        [("candidate", "done", 2.0), ("public", "done", 2.0)],
+        [("public", "running", None), ("candidate", "waiting", None)],
+        [("public", "done", 2.0), ("candidate", "waiting", None)],
+        [("public", "done", 2.0), ("candidate", "running", None)],
+        [("public", "done", 2.0), ("candidate", "done", 2.0)],
     ]
     # The validator publishes the worker's latest report with the head on the GPU.
     store = ArtifactStore(str(tmp_path / "artifacts"))
@@ -165,8 +165,8 @@ def test_worker_runs_each_head_once_and_records_steps_per_request(tmp_path, monk
         (
             "evaluating",
             [
-                {"arm": "candidate", "status": "done", "acceptance_length": 2.0},
-                {"arm": "public", "status": "running", "acceptance_length": None},
+                {"arm": "public", "status": "done", "acceptance_length": 2.0},
+                {"arm": "candidate", "status": "running", "acceptance_length": None},
             ],
         )
     ]
@@ -182,7 +182,7 @@ def test_worker_runs_each_head_once_and_records_steps_per_request(tmp_path, monk
     # Once a head has won, the worker leaves the public head out: the winner is the only bar.
     won = j.model_copy(update={"incumbent_artifact": public, "incumbent_url": j.public_url})
     result = asyncio.run(run_job(won, tmp_path / "worker-won", allow_file=True))
-    assert [m.arm for m in result.measurements] == ["candidate", "incumbent"]
+    assert [m.arm for m in result.measurements] == ["incumbent", "candidate"]
     assert not (tmp_path / "worker-won" / "public.tar.gz").exists()
     assert score_evidence(won, result).reason == "insufficient_confident_improvement"
 

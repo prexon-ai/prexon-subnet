@@ -185,8 +185,8 @@ $100 (`SESSION_SECONDS`, `SESSION_MAX_COST`); it starts an evaluation only while
 first in the next session, which starts at once. Lium also ends the rental after 24 hours;
 Vast.ai does not.
 
-A session's first evaluation measures two heads, the new one and the current winner (or
-the public reference before the first win): about 35 minutes on a healthy RTX PRO 6000,
+A session's first evaluation measures two heads, first the current winner (or the public
+reference before the first win), then the new one: about 35 minutes on a healthy RTX PRO 6000,
 and at most `max_job_seconds` (2 h 20 min). Later evaluations reuse that reference
 measurement and measure only the new head, about 15 minutes. Each head has an hour (`HEAD_SECONDS`), counted from the
 end of the one before. A head still running then means the GPU is too slow: the validator
