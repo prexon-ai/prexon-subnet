@@ -1,15 +1,18 @@
+import json
+
 import pytest
 
-from evaluation.datasets.sampling import select_round
+from evaluation.datasets.sampling import select_round, session_round
 from shared.artifacts import ArtifactStore
 from shared.contracts import Decision
-from shared.datasets import RoundContext
+from shared.datasets import RoundContext, RoundPlan
 from tests.evaluation.test_datasets import dataset_target, prepared_pool
 from tests.factories import evidence
 from tests.integration.test_controller import RentalBoundary
 from tests.validator.test_state import admit
 from validator.chain import ChainSnapshot
 from validator.controller import Controller
+from validator.ledger import publish_prompts
 from validator.state import State
 
 
@@ -79,6 +82,77 @@ def test_round_waits_for_future_entropy_freezes_members_and_survives_restart(tmp
     with pytest.raises(ValueError, match="immutable"):
         state.set_sampling(session["id"], job.round_context, "f" * 64)
     assert state.session(session["id"])["sampling"] == original["sampling"]
+
+
+def test_a_finished_sessions_prompts_and_seed_are_published(tmp_path, monkeypatch):
+    _, manifest = prepared_pool(tmp_path / "datasets")
+    target = dataset_target(manifest)
+    state = State(tmp_path / "state.sqlite")
+    admit(state, target, 1)
+    store, chain = ArtifactStore(str(tmp_path / "artifacts")), Chain()
+    provider = RentalBoundary(store)
+    monkeypatch.setattr(Controller, "_qualified", lambda *args: True)
+    controller = Controller((target,), state, store, chain, provider)
+    controller.tick(21600)  # the session freezes its heads at the cutoff
+    chain.height = 111
+    controller.tick(21601)  # block 111 seeds the prompts; the evaluation starts
+    job = provider.jobs[0]
+    public = tmp_path / "public"
+    key = f"prompts/{job.dataset_plan_digest}.json"
+    assert not (public / key).exists()  # not while the session runs
+    state.complete_job(job, evidence(job), Decision(outcome="lost", reason="test"), 21602)
+    controller.tick(21602)  # nothing left: the session ends
+    published = json.loads((public / key).read_text())
+    # The digest its ledger records name, a seed anyone can recompute from block 111, and
+    # where each prompt came from: its dataset row, not its text.
+    plan = RoundPlan.model_validate_json(store.read_bytes(f"objects/{job.dataset_plan_digest}"))
+    assert published["plan"] == job.dataset_plan_digest
+    assert published["seed"] == job.round_context.seed(target.identity)
+    assert published["workloads"] == [w.model_dump(mode="json") for w in plan.workloads]
+    assert [p["id"] for p in published["prompts"]] == [p.identity for p in plan.prompts]
+    assert all("input_ids" not in p and p["origin"]["file"] for p in published["prompts"])
+    history = json.loads(next((public / "dashboard/models").glob("*.json")).read_text())
+    [entry] = history["submissions"]
+    assert entry["seed_block"] == 111 and entry["prompts_url"].endswith(key)
+    # From that file, prexon-evaluate draws the session's prompts again.
+    seed, again = session_round(target, tmp_path / "datasets", (public / key).read_bytes())
+    assert (seed, again) == (published["seed"], plan)
+    changed = target.model_copy(update={"draft_tokens": 4})
+    with pytest.raises(ValueError, match="different benchmark"):
+        session_round(changed, tmp_path / "datasets", (public / key).read_bytes())
+
+
+def test_a_plan_from_the_retired_prompt_bank_is_skipped_for_good(tmp_path, monkeypatch):
+    _, manifest = prepared_pool(tmp_path / "datasets")
+    target = dataset_target(manifest)
+    state = State(tmp_path / "state.sqlite")
+    admit(state, target, 1)
+    store, chain = ArtifactStore(str(tmp_path / "artifacts")), Chain()
+    monkeypatch.setattr(Controller, "_qualified", lambda *args: True)
+    controller = Controller((target,), state, store, chain, RentalBoundary(store))
+    controller.tick(21600)
+    chain.height = 111
+    controller.tick(21601)
+    job = controller.provider.jobs[0]
+    # The session's plan as the retired bank wrote it: no origins, `manifest` for `datasets`.
+    old = json.loads(store.read_bytes(f"objects/{job.dataset_plan_digest}"))
+    old["manifest"] = old.pop("datasets")
+    for prompt in old["prompts"]:
+        del prompt["origin"]
+    digest = store.put_bytes(json.dumps(old).encode())
+    state.connection.execute(
+        "UPDATE sessions SET dataset_plan_digest=? WHERE id=?", (digest, job.session_id)
+    )
+    state.complete_job(job, evidence(job), Decision(outcome="lost", reason="test"), 21602)
+    controller.tick(21602)  # the session ends; its plan is found unpublishable
+    assert not (tmp_path / "public" / f"prompts/{digest}.json").exists()
+    reads = []
+    original = store.read_bytes
+    monkeypatch.setattr(
+        store, "read_bytes", lambda key, **kw: reads.append(key) or original(key, **kw)
+    )
+    publish_prompts(state, store, controller.public_store, 21700)
+    assert f"objects/{digest}" not in reads
 
 
 def test_entropy_anchor_is_observed_after_membership_freezes(tmp_path, monkeypatch):

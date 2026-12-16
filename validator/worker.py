@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 
 from shared.artifacts import download_url
-from shared.contracts import EvaluationJob, EvaluationResult
+from shared.contracts import EvaluationJob, EvaluationResult, JobProgress
 from validator.jobs import run_job
 
 
@@ -24,6 +24,7 @@ def main() -> None:
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--result", type=Path)
     destination.add_argument("--result-url")
+    parser.add_argument("--progress-url")
     parser.add_argument("--work-dir", type=Path, default=Path("/tmp/prexon-worker"))
     args = parser.parse_args()
     os.umask(0o077)
@@ -44,9 +45,22 @@ def main() -> None:
                 data = cached.read_bytes()
             else:
 
+                def report(progress: JobProgress) -> None:
+                    try:
+                        httpx.put(
+                            args.progress_url, content=progress.model_dump_json(), timeout=30
+                        ).raise_for_status()
+                    except httpx.HTTPError:
+                        pass  # Progress only feeds the dashboard; the job goes on without it.
+
                 async def execute() -> EvaluationResult:
                     running = asyncio.create_task(
-                        run_job(job, Path(temp) / "evaluation", allow_file=bool(args.job))
+                        run_job(
+                            job,
+                            Path(temp) / "evaluation",
+                            allow_file=bool(args.job),
+                            progress=report if args.progress_url else None,
+                        )
                     )
                     loop = asyncio.get_running_loop()
                     loop.add_signal_handler(signal.SIGTERM, running.cancel)

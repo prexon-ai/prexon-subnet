@@ -37,9 +37,9 @@ def decided(tmp_path):
     t = target()
     admit(state, t, 1), admit(state, t, 2)
     session = state.claim_session(t, 21600, 21600, 10, 3600)
-    for now, speeds in ((21601, {}), (21605, {"candidate": 1.8 * 1.015, "incumbent": 1.8})):
+    for now, steps in ((21601, {}), (21605, {"candidate": 4, "reference": 4})):
         job = state.create_job(session["id"], candidate_url=SIGNED, now=now)
-        result = evidence(job, **speeds).model_copy(
+        result = evidence(job, **steps).model_copy(
             update={"started_at": now + 1, "finished_at": now + 2}
         )
         state.complete_job(job, result, score_evidence(job, result), now + 3)
@@ -109,3 +109,30 @@ def test_light_validators_read_only_the_active_models_ledgers(tmp_path):
     run_light(chain, (new,), fetch, stop)
     assert fetched == ["ledger/org/model2/index.json"]
     assert chain.published == [{BURN_UID: 1.0}]
+
+
+def test_records_and_profiles_of_the_retired_timed_method_are_left_unread(tmp_path):
+    state, public, t = decided(tmp_path)
+    win, loss = state.evaluations()
+
+    def retired(row):
+        job = json.loads(row["job"])
+        job["target"]["policy"]["repeats"] = 5  # what every record of the timed method has
+        state.connection.execute("UPDATE jobs SET job=? WHERE id=?", (json.dumps(job), row["id"]))
+
+    retired(loss)
+    old = json.loads(loss["job"])["target"]
+    old["policy"]["repeats"] = 5
+    state.connection.execute(
+        "INSERT INTO profiles(id,model_id,revision,config) VALUES(?,?,?,?)",
+        ("f" * 64, t.model_id, t.revision, json.dumps(old)),
+    )
+    state.connection.execute(
+        "UPDATE profiles SET rowid=0 WHERE id=?", ("f" * 64,)
+    )  # registered before the current profile
+    assert state.models() == [t]
+    publish_ledger(state, public, (t,), 21700)
+    assert json.loads(public.read_bytes("ledger/org/model1/index.json")) == [win["id"]]
+    retired(win)
+    with pytest.raises(ValueError, match="retired timed method"):
+        publish_ledger(state, public, (t,), 21800)

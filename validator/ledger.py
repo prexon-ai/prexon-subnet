@@ -10,6 +10,7 @@ themselves: that needs the GPU run.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
 import re
@@ -19,8 +20,11 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from pydantic import ValidationError
+
 from shared.artifacts import ArtifactStore
 from shared.contracts import Award, Decision, EvaluationJob, EvaluationResult
+from shared.datasets import RoundPlan
 from shared.targets import FrozenModel, TargetConfig
 from validator.competition import emission_weights, score_evidence
 from validator.config import (
@@ -56,6 +60,12 @@ def publish_ledger(
             continue
         key = f"ledger/{model}/{row['id']}.json"
         marker = f"published:{key}"  # publish_file's record of a finished upload
+        if "repeats" in json.loads(row["job"])["target"]["policy"]:
+            # Decided by the retired timed method, which this code cannot replay. None of
+            # those evaluations won, so leaving them out of the index changes no award.
+            if json.loads(row["decision"])["outcome"] == "won":
+                raise ValueError(f"Award {row['id']} was decided by the retired timed method")
+            continue
         if not state.metadata(marker):
             job = EvaluationJob.model_validate_json(row["job"])
             record = LedgerRecord(
@@ -81,6 +91,50 @@ def publish_ledger(
         listed.setdefault(model, []).append(row["id"])
     for model, ids in listed.items():
         publish_file(state, store, f"ledger/{model}/index.json", json.dumps(ids).encode(), now)
+
+
+def prompts_key(plan_digest: str) -> str:
+    return f"prompts/{plan_digest}.json"
+
+
+def publish_prompts(
+    state: State, private: ArtifactStore, public: ArtifactStore, now: float
+) -> None:
+    """Once a session is over, publish where each of its prompts came from, not the text.
+
+    Each prompt is named by its ID (as the ledger's prompt IDs) and its origin: the dataset
+    file, row and request it was built from. With the session's seed, anyone can draw the
+    same prompts again (prexon-evaluate --prompts or --seed), and no page or source file is
+    republished under its owner's licence.
+    """
+    for digest, seed in state.finished_plans():
+        key = prompts_key(digest)
+        if state.metadata(f"published:{key}") or state.metadata(f"unpublishable:{key}"):
+            continue
+        try:
+            data = private.read_bytes(f"objects/{digest}", max_bytes=64 * 1024**2)
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError("Stored dataset plan digest mismatch")
+            plan = RoundPlan.model_validate_json(data)
+        except ValidationError:
+            # Drawn from the retired prompt bank: it records no origins, so there is nothing
+            # to publish, now or later.
+            state.set_metadata(f"unpublishable:{key}", "retired prompt bank")
+            log.info("prompts_from_retired_bank plan=%s", digest)
+            continue
+        except Exception as exc:
+            log.warning("prompts_unavailable plan=%s error=%s", digest, type(exc).__name__)
+            continue
+        origins = {
+            "plan": digest,
+            "seed": seed,
+            "prompts": [
+                {"id": p.identity, **p.model_dump(mode="json", exclude={"input_ids"})}
+                for p in plan.prompts
+            ],
+            "workloads": [w.model_dump(mode="json") for w in plan.workloads],
+        }
+        publish_file(state, public, key, json.dumps(origins, sort_keys=True).encode(), now)
 
 
 def replay(

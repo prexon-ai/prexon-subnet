@@ -231,7 +231,7 @@ def test_lium_worker_gets_settings_and_token_on_stdin_never_in_the_command(monke
         "validator.providers.lium.subprocess.run",
         lambda argv, **kwargs: runs.append((argv, kwargs)),
     )
-    provider.launch("pod-1", job(target()), "https://job", "https://result")
+    provider.launch("pod-1", job(target()), "https://job", "https://result", "https://progress")
     ((argv, kwargs),) = runs
     settings = json.loads(kwargs["input"])["env"]
     assert "hf_secret" not in " ".join(argv)
@@ -248,9 +248,16 @@ def test_lium_launch_script_starts_the_worker_with_the_settings_it_receives(monk
     from validator.providers.lium import _LAUNCH
 
     started = []
-    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kwargs: started.append(kwargs))
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kwargs: started.append((argv, kwargs)))
     monkeypatch.setattr(os, "makedirs", lambda *args, **kwargs: None)
-    sent = {"job_url": "j", "result_url": "r", "env": {"HF_TOKEN": "hf_secret"}}
+    sent = {
+        "job_url": "j",
+        "result_url": "r",
+        "progress_url": "p",
+        "env": {"HF_TOKEN": "hf_secret"},
+    }
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(sent)))
     exec(_LAUNCH, {"open": lambda *args: io.BytesIO()})
-    assert started[0]["env"]["HF_TOKEN"] == "hf_secret" and started[0]["env"]["PATH"]
+    ((argv, kwargs),) = started
+    assert argv[-6:] == ["--job-url", "j", "--result-url", "r", "--progress-url", "p"]
+    assert kwargs["env"]["HF_TOKEN"] == "hf_secret" and kwargs["env"]["PATH"]

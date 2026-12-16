@@ -15,6 +15,7 @@ All files are under `https://s3.hippius.com/prexon-public/`:
 | `winners/{sha256}.tar.gz` | Winning packages |
 | `ledger/{model_id}/index.json` | One model's decided evaluations, in decision order |
 | `ledger/{model_id}/{job_id}.json` | One decided evaluation: the job, every measurement and the decision |
+| `prompts/{sha256}.json` | A finished session's prompts and seed (see [Datasets](datasets.md#after-a-session)) |
 | `used-hotkeys.json` | Hotkeys that have used their one upload |
 
 A file is uploaded when its contents change. `snapshot.json` and `index.json` also carry
@@ -27,10 +28,12 @@ they measured.
 
 **Model history** (`models/{id}.json`) has the `queue`, with the head being evaluated
 first, and the `submissions`, newest first. Each submission has its miner (hotkey and
-UID), submission time, `crowned`, `speedup`, `previous_best` (the speedup it had to
-beat: the faster of the incumbent and the public reference, or 1), its current `share`
-of emissions, and a `checkpoint_url` if it won. A retired model keeps its history but
-has no queue and earns nothing.
+UID), submission time, `crowned`, `speedup` (its score: acceptance length, the output
+tokens per verify step), `previous_best` (the reference's score it had to beat: the winner's, or the
+public reference's before the first win), its current `share` of emissions, a
+`checkpoint_url` if it won, the `seed_block` whose hash chose its session's prompts, and a
+`prompts_url` once that session is over. A retired model keeps its history but has no
+queue and earns nothing.
 
 **Private:** checkpoints of pending and losing heads, rejected submissions, similarity
 evidence and loss reasons. Winners' downloads stay available after they leave the reward

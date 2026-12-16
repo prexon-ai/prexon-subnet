@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,14 @@ from evaluation.measurement import measure_configurations
 from evaluation.sglang import Arm
 from shared.artifacts import download_url, extract_package
 from shared.checkpoints import sha256_file, validate_checkpoint
-from shared.contracts import EvaluationJob, EvaluationResult, Qualification
+from shared.contracts import (
+    EvaluationJob,
+    EvaluationResult,
+    HeadProgress,
+    JobProgress,
+    Measurement,
+    Qualification,
+)
 from shared.datasets import RoundPlan
 
 
@@ -21,6 +29,7 @@ async def run_job(
     directory: Path,
     *,
     allow_file: bool = False,
+    progress: Callable[[JobProgress], None] | None = None,
 ) -> EvaluationResult:
     started, monotonic_started = time.time(), time.perf_counter()
     base: dict[str, Any] = dict(
@@ -69,13 +78,16 @@ async def run_job(
             validate_plan(job.target, plan, sample_seed)
             if plan.evidence() != job.expected_dataset_selection:
                 raise ValueError("Dataset plan selection does not match job")
-        paths: dict[Arm, Path | None] = {"target": None}
+        paths: dict[Arm, Path] = {}
         artifacts: list[tuple[Arm, str | None, str | None]] = [
             ("candidate", job.candidate_url, job.commitment.artifact),
             (
                 "public",
                 job.public_url,
-                job.target.public_reference.artifact if job.target.public_reference else None,
+                # The public head is the reference only until a miner's head has won.
+                job.target.public_reference.artifact
+                if job.target.public_reference and not job.incumbent_artifact
+                else None,
             ),
             ("incumbent", job.incumbent_url, job.incumbent_artifact),
         ]
@@ -110,8 +122,29 @@ async def run_job(
                 raise ValueError("Artifact target or method mismatch")
             paths[arm] = path
         staging_seconds = time.perf_counter() - staging_started
+        heads = {arm: HeadProgress(arm=arm, status="waiting") for arm in paths}
+
+        def report(arm: Arm, measurement: Measurement | None) -> None:
+            if progress is None:
+                return
+            steps = measurement.request_steps if measurement else ()
+            heads[arm] = HeadProgress(
+                arm=arm,
+                status="done" if measurement else "running",
+                acceptance_length=measurement.output_tokens / sum(steps)
+                if measurement and steps
+                else None,
+            )
+            progress(JobProgress(job_id=job.job_id, heads=tuple(heads.values())))
+
         evidence = await measure_configurations(
-            job.target, paths, directory, job.deadline, sample_seed, prepared_round=plan
+            job.target,
+            paths,
+            directory,
+            job.deadline,
+            sample_seed,
+            prepared_round=plan,
+            progress=report,
         )
         data = evidence.model_dump()
         data.update(base, qualification_passed=True)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from shared.artifacts import ArtifactStore
@@ -10,6 +11,8 @@ from shared.contracts import (
     Commitment,
     Decision,
     EvaluatedSubmission,
+    EvaluationJob,
+    HeadProgress,
     ModelHistory,
     ModelIndex,
     ModelSummary,
@@ -17,6 +20,8 @@ from shared.contracts import (
 )
 from shared.targets import TargetConfig
 from validator.competition import reward_shares
+from validator.config import PUBLIC_ARTIFACT_BASE_URL
+from validator.ledger import prompts_key
 from validator.public_files import publish_file
 from validator.state import State, target_key
 
@@ -38,6 +43,7 @@ def _history(
     shares: dict[str, float],
     releases: dict[str, Any],
     now: float,
+    progress: Mapping[str, tuple[HeadProgress, ...]],
 ) -> ModelHistory:
     submissions = []
     for row in state.result_rows(target):
@@ -46,6 +52,8 @@ def _history(
         crowned = row["status"] == "won"
         evaluated_at = row["decided_at"]
         release = releases.get(row["id"]) if crowned else None
+        job = EvaluationJob.model_validate_json(row["job"])
+        prompts = prompts_key(job.dataset_plan_digest) if job.dataset_plan_digest else None
         submissions.append(
             EvaluatedSubmission(
                 submission_id=row["id"],
@@ -58,6 +66,10 @@ def _history(
                 previous_best=decision.threshold,
                 share=shares.get(row["id"], 0),
                 checkpoint_url=release.checkpoint_url if release else None,
+                seed_block=job.round_context.seed_block if job.round_context else None,
+                prompts_url=f"{PUBLIC_ARTIFACT_BASE_URL}/{prompts}"
+                if prompts and state.metadata(f"published:{prompts}")
+                else None,
             )
         )
     submissions.sort(key=lambda s: (s.evaluated_at, s.submission_id), reverse=True)
@@ -72,6 +84,7 @@ def _history(
                 uid=commitment.uid,
                 submitted_at=row["submitted_at"] or now,
                 status="evaluating" if row["status"] == "running" else "waiting",
+                heads=progress.get(row["id"], ()) if row["status"] == "running" else (),
             )
         )
     crowned_speedups = [s.speedup for s in submissions if s.crowned and s.speedup is not None]
@@ -102,6 +115,7 @@ def build_history(
     owners: dict[int, str],
     now: float,
     block: int,
+    progress: Mapping[str, tuple[HeadProgress, ...]] | None = None,
 ) -> tuple[ModelIndex, dict[str, ModelHistory]]:
     """Every model the validator has run, active or not, from its own database."""
     enabled = {target_key(t): t for t in targets}
@@ -136,6 +150,7 @@ def build_history(
             shares=shares,
             releases=releases,
             now=now,
+            progress=progress or {},
         )
     # Active models in competitions/ file name order, then retired models, most recent first.
     position = {target_key(t): i for i, t in enumerate(targets)}
@@ -161,8 +176,9 @@ def publish_history(
     owners: dict[int, str],
     now: float,
     block: int,
+    progress: Mapping[str, tuple[HeadProgress, ...]] | None = None,
 ) -> ModelIndex:
-    index, histories = build_history(state, targets, owners, now, block)
+    index, histories = build_history(state, targets, owners, now, block, progress)
     for model_id, history in histories.items():
         data = (history.model_dump_json() + "\n").encode()
         publish_file(state, store, f"dashboard/models/{model_id}.json", data, now)
