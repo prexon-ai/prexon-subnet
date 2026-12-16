@@ -15,9 +15,8 @@
     "require_nvlink": false
   },
   "tensor_parallel_size": 1,
-  "datasets": {
-    "manifest": "0000000000000000000000000000000000000000000000000000000000000000"
+  "public_reference": {
+    "artifact": "0000000000000000000000000000000000000000000000000000000000000000"
   },
-  "public_reference": null,
   "qualification_artifact": null
 }

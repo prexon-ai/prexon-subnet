@@ -4,7 +4,7 @@
   "active": true,
   "allocation": 30,
   "hardware": {
-    "gpu_type": "RTX PRO 6000 Blackwell Server Edition",
+    "gpu_type": "RTX PRO 6000 Blackwell",
     "gpu_count": 1,
     "min_vram_gb": 90,
     "min_cpus": 12,
@@ -43,12 +43,11 @@
   "datasets": {
     "chat_template_kwargs": {
       "reasoning_effort": "xhigh"
-    },
-    "manifest": "c1e385ced27c6594f4cedb5193965266513b85061221f69152f7c701589a66af"
+    }
   },
   "public_reference": {
     "artifact": "38e6dc87008745208744eee9d4f6cd009191f86e883f2affe68f0a0e195ac680",
     "method": "dflash2"
   },
-  "qualification_artifact": "14f75e9de6084966c2737866a1740e8f8851d57077e571c0a83fa8875de01e10"
+  "qualification_artifact": "18f795d5dee409764cc154e4f91d171e9e0cfc26edaaf1be72fe033926043306"
 }

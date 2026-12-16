@@ -3,7 +3,7 @@
     "dflash2"
   ],
   "engine_version": "0.0.0.dev1+g42783e2df",
-  "worker_image": "prexonai/prexon-worker:nightly-20261214-42783e2d-3@sha256:ba12eb739b0b6f2883019a708f9af33b52e8808c4ccb515b77d9a595474e0cf3",
+  "worker_image": "prexonai/prexon-worker:nightly-20261214-42783e2d-6@sha256:cb6f2a6c64e40067472d99ae31db4e7918a037b502faac0e31e6135b90f4e748",
   "lium_template_id": "",
   "dtype": "bfloat16",
   "context_length": 8192,
@@ -11,82 +11,135 @@
   "draft_tokens": 8,
   "workloads": [
     {
-      "name": "low",
-      "concurrency": 1,
-      "requests": 64,
-      "output_tokens": 256,
-      "weight": 0.2
-    },
-    {
-      "name": "medium",
-      "concurrency": 8,
-      "requests": 256,
-      "output_tokens": 256,
-      "weight": 0.3
-    },
-    {
-      "name": "high",
-      "concurrency": 32,
-      "requests": 1024,
-      "output_tokens": 256,
-      "weight": 0.5
+      "name": "main",
+      "concurrency": 24,
+      "requests": 2000,
+      "output_tokens": 512
     }
   ],
   "policy": {
     "improvement_margin": 0.015,
     "confidence": 0.95,
-    "max_regression": 0.05,
-    "max_reference_drift": 0.05,
-    "repeats": 3,
     "max_checkpoint_bytes": 4294967296,
-    "max_job_seconds": 7200
+    "max_job_seconds": 8400
   },
   "datasets": {
+    "pools": [
+      {
+        "category": "chat",
+        "repo_id": "HuggingFaceFW/fineweb",
+        "revision": "9bb295ddab0e05d785b879661af7260fed5140fc",
+        "folders": [
+          "data"
+        ],
+        "column": "text",
+        "files_per_round": 1,
+        "filter": "prose"
+      },
+      {
+        "category": "code",
+        "repo_id": "bigcode/the-stack-dedup",
+        "revision": "17cad72c886a2858e08d4c349a00d6466f54df63",
+        "folders": [
+          "data/c",
+          "data/c-sharp",
+          "data/cpp",
+          "data/dart",
+          "data/go",
+          "data/haskell",
+          "data/java",
+          "data/javascript",
+          "data/kotlin",
+          "data/lua",
+          "data/php",
+          "data/python",
+          "data/r",
+          "data/ruby",
+          "data/rust",
+          "data/scala",
+          "data/shell",
+          "data/sql",
+          "data/swift",
+          "data/typescript"
+        ],
+        "column": "content",
+        "files_per_round": 4,
+        "filter": "code"
+      },
+      {
+        "category": "math",
+        "repo_id": "HuggingFaceTB/finemath",
+        "revision": "e92b25a616738fe95dc186b64dfb19f9c8525594",
+        "folders": [
+          "finemath-3plus"
+        ],
+        "column": "text",
+        "files_per_round": 1,
+        "filter": "prose"
+      }
+    ],
+    "requests": {
+      "chat": [
+        "Summarize this in a few sentences.",
+        "What are the main points here? Answer with bullet points.",
+        "Explain this to someone who knows nothing about the topic.",
+        "What questions does this leave unanswered?",
+        "Is anything here doubtful or one-sided? Explain why.",
+        "Rewrite this in a more formal tone.",
+        "Put the key facts from this into a short table.",
+        "Write a short reply to the author of this.",
+        "Suggest three titles for this and say which one you prefer.",
+        "List the people, places and organizations mentioned, with one line on each.",
+        "Write five quiz questions about this, with their answers.",
+        "What is the author trying to convince the reader of, and how?",
+        "Rewrite this as a short newsletter item.",
+        "What would someone who disagrees with this say?"
+      ],
+      "code": [
+        "Explain what this code does.",
+        "Review this code and point out bugs or risky parts.",
+        "Write unit tests for this code.",
+        "Add comments that explain the tricky parts of this code.",
+        "How could this code be made faster or simpler?",
+        "What inputs could make this code fail?",
+        "Write documentation for this code in Markdown.",
+        "Suggest better names for the functions and variables in this code.",
+        "Add error handling where this code is missing it.",
+        "Summarize this file for a new member of the team.",
+        "Refactor this code so it is easier to test.",
+        "Rewrite the most complex part of this code to be more readable."
+      ],
+      "math": [
+        "Solve the problem in this text step by step.",
+        "Explain the method used here in simpler terms.",
+        "Check the reasoning here. Is there a mistake?",
+        "Write a similar problem with different numbers and solve it.",
+        "What are the key formulas here, and when do they apply?",
+        "Explain each step of this.",
+        "Give an intuitive explanation of the main idea here.",
+        "Write three practice questions based on this, with answers.",
+        "Is there a shorter or different way to get this result?",
+        "Summarize the mathematical ideas in this text."
+      ]
+    },
     "mix": {
       "chat": {
-        "short": 10,
-        "medium": 10,
-        "long": 30
+        "short": 15,
+        "medium": 15,
+        "long": 20
       },
       "code": {
         "short": 10,
-        "medium": 20
+        "medium": 10,
+        "long": 10
       },
       "math": {
-        "short": 20
+        "short": 7,
+        "medium": 7,
+        "long": 6
       }
     },
     "min_unique_prompts": 64,
-    "seed_block_delay": 1,
-    "sources": [
-      {
-        "kind": "wildchat",
-        "category": "chat",
-        "repo_id": "allenai/WildChat-4.8M",
-        "revision": "c827c6df8fcf008219ffaffa4d1dd77491099367",
-        "splits": [
-          "train"
-        ]
-      },
-      {
-        "kind": "code",
-        "category": "code",
-        "repo_id": "nvidia/OpenCodeInstruct",
-        "revision": "8f3ba5bafe4d6e8db46082cf7ae6741bc370604d",
-        "splits": [
-          "train"
-        ]
-      },
-      {
-        "kind": "math",
-        "category": "math",
-        "repo_id": "nvidia/OpenMathReasoning",
-        "revision": "d3d08664755704f422af97d43a7ff0ded4bd95df",
-        "splits": [
-          "cot",
-          "additional_problems"
-        ]
-      }
-    ]
+    "seed_block_delay": 1
   }
 }
