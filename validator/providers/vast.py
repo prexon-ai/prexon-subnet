@@ -8,6 +8,7 @@ instance keeps billing; add an outside watchdog with its own Vast key if that ma
 from __future__ import annotations
 
 import json
+import logging
 import math
 import shlex
 import time
@@ -21,6 +22,8 @@ from evaluation.lium_api import RentalRefused
 from shared.contracts import EvaluationJob
 from shared.targets import TargetConfig
 from validator.providers.lium import launch_worker
+
+log = logging.getLogger(__name__)
 
 # Vast's names for the GPU types competitions name (hardware.gpu_type, Lium's naming).
 GPU_NAMES = {
@@ -122,19 +125,31 @@ class VastProvider:
             + shlex.quote(key)
             + " >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys",
         }
+        refused = RentalRefused(409, "offers_taken")
         for offer in offers:
             response = self.client.put(f"v0/asks/{int(offer['id'])}/", json=body)
             if response.status_code in (404, 410):
                 continue  # rented by someone else since the search
             if 400 <= response.status_code < 500 and response.status_code != 429:
-                error = response.json().get("error") if response.content else None
-                raise RentalRefused(response.status_code, str(error or ""))
+                data = response.json() if response.content else {}
+                refused = RentalRefused(response.status_code, str(data.get("error") or ""))
+                if response.status_code in (401, 402, 403):
+                    raise refused  # the account, not this offer: no other offer will do
+                # One host refusing (Vast says invalid_args for many reasons) leaves the others.
+                log.warning(
+                    "vast_offer_refused offer=%s status=%s error=%s msg=%s",
+                    offer["id"],
+                    response.status_code,
+                    data.get("error"),
+                    data.get("msg"),
+                )
+                continue
             response.raise_for_status()
             data = response.json()
             if data.get("success") is not True or not data.get("new_contract"):
                 raise RuntimeError("Vast.ai did not confirm an instance")
             return str(int(data["new_contract"]))
-        raise RentalRefused(409, "offers_taken")
+        raise refused
 
     def status(self, pod_id: str) -> dict[str, Any]:
         response = self.client.get(f"v0/instances/{int(pod_id)}/")

@@ -78,20 +78,48 @@ def test_rent_takes_the_cheapest_full_power_offer_still_available(set_config, tm
             return 200, {"offers": offers}
         if path == "/api/v0/asks/11/":
             return 404, {"success": False, "error": "invalid_args", "msg": "no_such_ask"}
+        if path == "/api/v0/asks/12/":
+            return 400, {"success": False, "error": "invalid_args", "msg": "host refused"}
         return 200, {"success": True, "new_contract": 777}
 
     provider, calls = fake_vast(handle)
     request = provider.build_request(SESSION, server_edition())
     assert provider.rent("abc", request) == "777"
     (_, _, created, _) = calls[-1]
-    # 11 (the cheapest at 600 W) was taken since the search; 12 is next, before 13 and 10.
+    # 11 (the cheapest at 600 W) was taken since the search and 12's host refused: 13 is
+    # next, before 10.
     assert [path for _, path, _, _ in calls if "/asks/" in path] == [
         "/api/v0/asks/11/",
         "/api/v0/asks/12/",
+        "/api/v0/asks/13/",
     ]
     assert created["label"] == "prexon-abc" and created["image"] == request["image"]
     assert "ssh-ed25519 AAAA prexon-lium" in created["onstart"]
     assert "hf_secret" not in json.dumps(created)
+
+
+def test_rent_stops_at_an_account_error_and_reports_the_last_refusal(set_config, tmp_path):
+    key = tmp_path / "id.pub"
+    key.write_text("ssh-ed25519 AAAA prexon-lium\n")
+    set_config(HF_TOKEN="hf_secret", SSH_PUBLIC_KEY=key)
+    status = 402
+
+    def handle(method, path, body):
+        if path == "/api/v1/instances/":
+            return 200, {"instances": []}
+        if path == "/api/v0/bundles/":
+            return 200, {"offers": [{"id": 1, "gpu_max_power": 600}, {"id": 2}]}
+        return status, {"success": False, "error": "refused"}
+
+    provider, calls = fake_vast(handle)
+    with pytest.raises(RentalRefused) as refused:
+        provider.rent("abc", provider.build_request(SESSION, server_edition()))
+    assert refused.value.status == 402 and sum("/asks/" in c[1] for c in calls) == 1
+    status = 400  # every host refusing: all offers are tried, and the last refusal is raised
+    calls.clear()
+    with pytest.raises(RentalRefused) as refused:
+        provider.rent("abc", provider.build_request(SESSION, server_edition()))
+    assert refused.value.code == "refused" and sum("/asks/" in c[1] for c in calls) == 2
 
 
 def test_rent_reuses_an_instance_an_earlier_attempt_created(set_config):
