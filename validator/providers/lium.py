@@ -18,12 +18,17 @@ with open('/tmp/prexon-worker/launcher.log','ab') as log:
                    '--result-url',data['result_url'],'--progress-url',data['progress_url']],
                   stdin=subprocess.DEVNULL,
                   stdout=log,stderr=log,start_new_session=True,
-                  env={**os.environ,**data['env']})
+                  env={**os.environ,**data['env'],'PREXON_LOGS_URL':data['logs_url']})
 """
 
 
 def launch_worker(
-    ssh_connect_cmd: str, pod_id: str, job_url: str, result_url: str, progress_url: str
+    ssh_connect_cmd: str,
+    pod_id: str,
+    job_url: str,
+    result_url: str,
+    progress_url: str,
+    logs_url: str,
 ) -> None:
     """Start the worker on a rented machine over SSH; every provider's pods run it the same way."""
     settings = worker_settings()
@@ -37,6 +42,8 @@ def launch_worker(
                 "job_url": job_url,
                 "result_url": result_url,
                 "progress_url": progress_url,
+                # An environment value, not a flag: worker images without log upload ignore it.
+                "logs_url": logs_url,
                 "env": settings,
             }
         ),
@@ -50,8 +57,19 @@ def launch_worker(
 
 class LiumProvider(LiumClient):
     def launch(
-        self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str, progress_url: str
+        self,
+        pod_id: str,
+        job: EvaluationJob,
+        job_url: str,
+        result_url: str,
+        progress_url: str,
+        logs_url: str,
     ) -> None:
         launch_worker(
-            self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url, progress_url
+            self.status(pod_id)["ssh_connect_cmd"],
+            pod_id,
+            job_url,
+            result_url,
+            progress_url,
+            logs_url,
         )

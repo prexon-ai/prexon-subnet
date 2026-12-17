@@ -204,8 +204,19 @@ class VastProvider:
             response.raise_for_status()
 
     def launch(
-        self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str, progress_url: str
+        self,
+        pod_id: str,
+        job: EvaluationJob,
+        job_url: str,
+        result_url: str,
+        progress_url: str,
+        logs_url: str,
     ) -> None:
         launch_worker(
-            self.status(pod_id)["ssh_connect_cmd"], pod_id, job_url, result_url, progress_url
+            self.status(pod_id)["ssh_connect_cmd"],
+            pod_id,
+            job_url,
+            result_url,
+            progress_url,
+            logs_url,
         )

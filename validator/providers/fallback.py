@@ -73,10 +73,16 @@ class FallbackProvider:
         provider.delete(pod)
 
     def launch(
-        self, pod_id: str, job: EvaluationJob, job_url: str, result_url: str, progress_url: str
+        self,
+        pod_id: str,
+        job: EvaluationJob,
+        job_url: str,
+        result_url: str,
+        progress_url: str,
+        logs_url: str,
     ) -> None:
         provider, pod = self._route(pod_id)
-        provider.launch(pod, job, job_url, result_url, progress_url)
+        provider.launch(pod, job, job_url, result_url, progress_url, logs_url)
 
     def recover(self, session_id: str) -> str | None:
         if self.lium is not None and (pod := self.lium.recover(session_id)):

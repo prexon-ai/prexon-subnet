@@ -75,7 +75,7 @@ class RentalBoundary:
     def recover(self, session_id):
         return None
 
-    def launch(self, pod_id, job, job_url, result_url, progress_url):
+    def launch(self, pod_id, job, job_url, result_url, progress_url, logs_url):
         self.jobs.append(job)
 
     def delete(self, pod_id):

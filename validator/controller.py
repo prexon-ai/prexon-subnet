@@ -480,4 +480,5 @@ class Controller:
             self.store.url(f"jobs/{job.job_id}/job.json", expires=expiry),
             self.store.url(f"jobs/{job.job_id}/result.json", write=True, expires=expiry),
             self.store.url(f"jobs/{job.job_id}/progress.json", write=True, expires=expiry),
+            self.store.url(f"jobs/{job.job_id}/logs.tar.gz", write=True, expires=expiry),
         )

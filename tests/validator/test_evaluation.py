@@ -344,3 +344,50 @@ worker.main()
     )
     assert process.returncode == 0, process.stderr
     assert '"status":"inconclusive"' in result.read_text()
+
+
+def test_a_failed_job_sends_the_end_of_its_logs_to_private_storage(tmp_path, monkeypatch):
+    import io
+    import tarfile
+    import time
+
+    from shared.contracts import EvaluationResult
+    from validator import worker
+
+    async def failing(j, directory, **kwargs):
+        directory.mkdir(parents=True)
+        (directory / "target-staging.log").write_bytes(b"x" * worker.LOG_TAIL_BYTES + b"disk full")
+        return EvaluationResult(
+            job_id=j.job_id,
+            session_id=j.session_id,
+            profile_id=j.target.identity,
+            submission_id=j.commitment.identity,
+            status="inconclusive",
+            started_at=time.time(),
+            finished_at=time.time(),
+            error_code="RuntimeError",
+        )
+
+    sent = []
+    monkeypatch.setattr(worker, "run_job", failing)
+    monkeypatch.setattr(
+        worker.httpx,
+        "put",
+        lambda url, content, timeout: (
+            sent.append((url, content)) or httpx.Response(200, request=httpx.Request("PUT", url))
+        ),
+    )
+    monkeypatch.setenv("PREXON_LOGS_URL", "https://logs")
+    path, work = tmp_path / "job.json", tmp_path / "work"
+    path.write_text(job().model_copy(update={"deadline": 9999999999}).model_dump_json())
+    work.mkdir()
+    (work / "launcher.log").write_text("Traceback")
+    argv = ["w", "--job", str(path), "--result", str(tmp_path / "r.json"), "--work-dir", str(work)]
+    monkeypatch.setattr(sys, "argv", argv)
+    worker.main()
+    ((url, content),) = sent
+    with tarfile.open(fileobj=io.BytesIO(content)) as archive:
+        logs = {m.name: archive.extractfile(m).read() for m in archive.getmembers()}
+    assert url == "https://logs" and logs["launcher.log"] == b"Traceback"
+    staging = logs["target-staging.log"]
+    assert len(staging) == worker.LOG_TAIL_BYTES and staging.endswith(b"disk full")

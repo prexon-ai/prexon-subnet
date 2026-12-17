@@ -201,6 +201,9 @@ head first.
   blocking the queue. Jobs cut short by a session ending, a pod failure or a shutdown
   don't count. After fixing the cause, stop the validator and run
   `uv run prexon-validator --requeue-stalled`.
+- A job that ends without a verdict sends the last MiB of each of its logs (target
+  download, engines, launcher) to private storage as `jobs/<job id>/logs.tar.gz`, since the
+  pod and its files are deleted. Worker images before `-9` don't send them.
 - After a session without any verdict, the next rental waits 5 minutes, doubling after
   each further one up to an hour. Refused rentals cost nothing.
 
