@@ -3,7 +3,7 @@
     "dflash2"
   ],
   "engine_version": "0.0.0.dev1+g42783e2df",
-  "worker_image": "prexonai/prexon-worker:nightly-20261214-42783e2d-8@sha256:8398980d306df9a55e1f263c337191ff8a909d0d561c85feda6eca91671a1673",
+  "worker_image": "prexonai/prexon-worker:nightly-20261214-42783e2d-9@sha256:dcfa9214db13706f38ae3caa1ff02e9e5f64d335c6185d4d68b2bab87ce27edb",
   "lium_template_id": "",
   "dtype": "bfloat16",
   "context_length": 8192,
