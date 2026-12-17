@@ -29,11 +29,14 @@ WEIGHTS_VERSION = 1
 
 # Schedule ------------------------------------------------------------------------------
 POLL_SECONDS = 30
-# A GPU session starts at EARLY_QUEUE_DEPTH ready candidates, or once the oldest
-# unevaluated ready commitment is SCHEDULE_SECONDS old. Age comes from chain submission
-# time, with durable first discovery as fallback; retries keep it.
-SCHEDULE_SECONDS = 21600
-EARLY_QUEUE_DEPTH = 10
+# A GPU session starts at EARLY_QUEUE_DEPTH ready candidates (1: as soon as a head is ready),
+# or once the oldest unevaluated ready commitment is SCHEDULE_SECONDS old. Age comes from
+# chain submission time, with durable first discovery as fallback; retries keep it. Both can
+# be set in .env and are published with the model history, so the dashboard follows them.
+SCHEDULE_SECONDS = int(_env.get("PREXON_SESSION_WAIT_SECONDS") or 21600)
+EARLY_QUEUE_DEPTH = int(_env.get("PREXON_SESSION_QUEUE_DEPTH") or 10)
+if EARLY_QUEUE_DEPTH < 1 or SCHEDULE_SECONDS < 0:
+    raise ValueError("PREXON_SESSION_QUEUE_DEPTH must be >= 1 and PREXON_SESSION_WAIT_SECONDS >= 0")
 # A session evaluates every head ready when it starts, oldest first, with no head limit. It
 # ends after SESSION_SECONDS (Lium also ends the rental then, even if the validator is gone)
 # or once its rental has cost SESSION_MAX_COST, and starts an evaluation only while a whole

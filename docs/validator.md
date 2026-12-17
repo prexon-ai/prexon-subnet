@@ -172,9 +172,12 @@ chain.
 
 ### Sessions
 
-Each competition has one queue and one GPU session at a time. A session starts when 10
-heads are ready, or 6 hours after the oldest ready commitment. Different competitions can
-run at the same time.
+Each competition has one queue and one GPU session at a time. A session starts when
+`PREXON_SESSION_QUEUE_DEPTH` heads are ready (default 10; 1 starts one as soon as a head is
+ready), or `PREXON_SESSION_WAIT_SECONDS` after the oldest ready commitment (default 21600, 6
+hours). Both are set in `.env`, and the model history publishes them for the dashboard. Each
+session measures the score to beat again on its own prompts, so a lower depth means quicker
+verdicts and more GPU time per head. Different competitions can run at the same time.
 
 A session evaluates every head that was ready when it started, with no limit on how many,
 oldest first, one after another on one GPU; heads that arrive meanwhile wait for the next

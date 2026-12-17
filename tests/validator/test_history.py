@@ -5,6 +5,7 @@ from shared.artifacts import ArtifactStore, package_checkpoint
 from shared.contracts import Commitment, DashboardSnapshot, Decision, ModelHistory, ModelIndex
 from tests.factories import evidence, make_checkpoint, provenance, target
 from tests.validator.test_publication import add_next_winner, winning_state
+from validator.config import EARLY_QUEUE_DEPTH, SCHEDULE_SECONDS
 from validator.dashboard import publish_snapshot
 from validator.history import build_history, model_slug, publish_history
 from validator.public_files import REFRESH_SECONDS
@@ -76,6 +77,11 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     assert (summary.active_from, summary.active_to) == (100, None)
     assert summary.evaluating  # its session is open
     model = models[summary.id]
+    # The validator's session trigger, so the dashboard can say when the next session opens.
+    assert (model.session_queue_depth, model.session_wait_seconds) == (
+        EARLY_QUEUE_DEPTH,
+        SCHEDULE_SECONDS,
+    )
     # The head on the GPU comes first, then the rest in the order they will run.
     assert [(q.hotkey, q.uid, q.status) for q in model.queue] == [
         ("queued-a", 4, "evaluating"),
@@ -123,6 +129,7 @@ def test_retired_model_keeps_its_results_but_has_no_queue_or_rewards(tmp_path):
     assert (past.queued, past.reward_shares, past.winners, past.evaluated) == (0, (), 2, 3)
     assert not past.evaluating and not active.evaluating  # the open session is the old model's
     history = models[past.id]
+    assert history.session_queue_depth is None and history.session_wait_seconds is None
     assert history.queue == ()
     assert all(s.share == 0 for s in history.submissions)
     assert [s.hotkey for s in history.submissions] == ["loser", "next-winner", "winner"]

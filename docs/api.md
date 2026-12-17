@@ -27,7 +27,9 @@ It stays the same when the benchmark changes; evaluations also record the `revis
 they measured.
 
 **Model history** (`models/{id}.json`) has the `queue`, with the head being evaluated
-first, and the `submissions`, newest first. Each submission has its miner (hotkey and
+first, and the `submissions`, newest first. An active model's history also says when the
+next session opens: once `session_queue_depth` heads are queued, or once the oldest has
+waited `session_wait_seconds`. Each submission has its miner (hotkey and
 UID), submission time, `crowned`, `speedup` (its score: acceptance length, the output
 tokens per verify step), `previous_best` (the reference's score it had to beat: the winner's, or the
 public reference's before the first win), its current `share` of emissions, a

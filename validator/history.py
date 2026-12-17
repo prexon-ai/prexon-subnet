@@ -20,7 +20,7 @@ from shared.contracts import (
 )
 from shared.targets import TargetConfig
 from validator.competition import reward_shares
-from validator.config import PUBLIC_ARTIFACT_BASE_URL
+from validator.config import EARLY_QUEUE_DEPTH, PUBLIC_ARTIFACT_BASE_URL, SCHEDULE_SECONDS
 from validator.ledger import prompts_key
 from validator.public_files import publish_file
 from validator.state import State, target_key
@@ -106,6 +106,8 @@ def _history(
         reward_shares=tuple(sorted((s.share for s in submissions if s.share), reverse=True)),
         queue=tuple(queue),
         submissions=tuple(submissions),
+        session_queue_depth=EARLY_QUEUE_DEPTH if active else None,
+        session_wait_seconds=SCHEDULE_SECONDS if active else None,
     )
 
 

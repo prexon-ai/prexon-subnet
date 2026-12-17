@@ -117,8 +117,9 @@ keys. Keep your clock synchronized: a signed request is valid for 60 seconds. Se
 ## After submitting
 
 The validator finds your commitment once it is finalized, downloads your upload, checks
-it on CPU and adds it to the queue. A GPU session starts when 10 heads are ready, or 6
-hours after the oldest one arrived. That is when evaluation starts, not when it ends.
+it on CPU and adds it to the queue. A GPU session starts once enough heads are ready, or once
+the oldest has waited long enough; the dashboard shows when the next one opens. Heads that
+arrive during a session wait for the next. That is when evaluation starts, not when it ends.
 
 The [dashboard](https://dashboard.prexonai.com) lists every queued and evaluated head
 with its hotkey, UID and submission time, then its result and acceptance length. Your checkpoint

@@ -27,8 +27,8 @@ reference. Each competition is a file in [`competitions/`](competitions/), and
 1. **Submit.** A miner uploads a packaged head to private storage and commits its hash
    on chain. Each hotkey can upload once.
 2. **Check.** The validator verifies the package on CPU and queues it.
-3. **Measure.** A GPU session starts when 10 heads are ready, or 6 hours after the
-   oldest one arrived. Each new head and the current winner (the public reference until
+3. **Measure.** A GPU session starts once enough heads are ready, or once the oldest has
+   waited long enough; the dashboard shows when. Each new head and the current winner (the public reference until
    the first win) serve the same 2,000 prompts, and the validator counts how many
    verify steps the target needs for each prompt.
 4. **Win.** A head wins if it needs more than 1.5% fewer steps per prompt than the

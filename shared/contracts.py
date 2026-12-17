@@ -302,6 +302,10 @@ class ModelSummary(FrozenModel):
 
 class ModelHistory(ModelSummary):
     schema_version: Literal[1] = 1
+    # When the next session opens: once this many heads are queued, or once the oldest has
+    # waited this many seconds. None for a retired model.
+    session_queue_depth: int | None = Field(default=None, ge=1)
+    session_wait_seconds: float | None = Field(default=None, ge=0)
     # In the order the heads will run.
     queue: tuple[QueuedSubmission, ...] = ()
     # Newest result first.
