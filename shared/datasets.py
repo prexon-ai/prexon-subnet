@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import Field, model_validator
 
-from shared.targets import Digest, FrozenModel, Name, Revision, identity
+from shared.targets import AdditiveModel, Digest, FrozenModel, Name, Revision, identity
 
 
 class RoundContext(FrozenModel):
@@ -30,14 +30,20 @@ class RoundContext(FrozenModel):
         ).hexdigest()
 
 
-class PromptOrigin(FrozenModel):
+class PromptOrigin(AdditiveModel):
     """Where a drawn prompt came from: one row of a pinned dataset file, and its request."""
+
+    ADDED: ClassVar[tuple[str, ...]] = ("turn", "reasoning")
 
     repo_id: str
     revision: Revision
     file: str
     row: int = Field(ge=0)
     request: int = Field(ge=0)
+    # A conversation is cut after this message (0-based); documents are one message.
+    turn: int = Field(default=0, ge=0)
+    # The reasoning_effort drawn for this prompt; empty: the competition's own setting.
+    reasoning: str = ""
 
 
 class Prompt(FrozenModel):
@@ -53,9 +59,19 @@ class Prompt(FrozenModel):
         ).hexdigest()
 
 
-class SelectedWorkload(FrozenModel):
+class SelectedWorkload(AdditiveModel):
+    ADDED: ClassVar[tuple[str, ...]] = ("families",)
+
     name: Name
     prompt_ids: tuple[Digest, ...] = Field(min_length=1)
+    # Each prompt's family, in prompt order, when the competition scores families.
+    families: tuple[Name, ...] = ()
+
+    @model_validator(mode="after")
+    def one_family_per_prompt(self) -> SelectedWorkload:
+        if self.families and len(self.families) != len(self.prompt_ids):
+            raise ValueError("Give one family per prompt, or none")
+        return self
 
 
 class DatasetEvidence(FrozenModel):

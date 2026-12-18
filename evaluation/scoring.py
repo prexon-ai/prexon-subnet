@@ -48,14 +48,22 @@ def score_benchmark(
         return inconclusive("invalid_comparison_arms")
     if result.hardware is None or not hardware_matches(target, result.hardware):
         return inconclusive("hardware_or_runtime_mismatch")
+    tolerance = target.policy.family_tolerance
+    selection = result.dataset_selection
+    families = selection.workloads[0].families if selection and tolerance is not None else ()
     try:
-        summary = acceptance_summary(target, result.measurements, arms)
+        summary = acceptance_summary(target, result.measurements, arms, families)
     except ValueError:
         return inconclusive("missing_measurement")
     won = summary.lower_gain > 1 + target.policy.improvement_margin + 1e-12
+    reason = "qualified_improvement" if won else "insufficient_confident_improvement"
+    # A head that is faster overall must not be slower on any one family of prompts.
+    if won and tolerance is not None:
+        if any(gain < 1 - tolerance - 1e-12 for gain in summary.family_gains.values()):
+            won, reason = False, "family_regression"
     return Decision(
         outcome="won" if won else "lost",
-        reason="qualified_improvement" if won else "insufficient_confident_improvement",
+        reason=reason,
         score=summary.lengths["candidate"],
         threshold=max(length for arm, length in summary.lengths.items() if arm != "candidate"),
         lower_gain=summary.lower_gain,

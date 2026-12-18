@@ -16,10 +16,16 @@ class AcceptanceSummary(FrozenModel):
     lengths: dict[str, float]
     # The smallest lower confidence bound of the candidate's per-prompt gain over a reference.
     lower_gain: float
+    # Per family of prompts, the candidate's smallest average gain per prompt over a reference
+    # (geometric mean); empty when the prompts have no families.
+    family_gains: dict[str, float] = {}
 
 
 def acceptance_summary(
-    target: TargetConfig, measurements: tuple[Measurement, ...], arms: tuple[str, ...]
+    target: TargetConfig,
+    measurements: tuple[Measurement, ...],
+    arms: tuple[str, ...],
+    families: tuple[str, ...] = (),
 ) -> AcceptanceSummary:
     """Compare heads prompt by prompt: each prompt's gain is the reference's verify steps over
     the candidate's, for the same output tokens. Live serving makes a prompt's steps vary from
@@ -50,11 +56,18 @@ def acceptance_summary(
         steps[arm] = m.request_steps
     n = workload.requests
     quantile = float(student_t.ppf(1 - (1 - target.policy.confidence) / len(references), n - 1))
+    if families and len(families) != n:
+        raise ValueError("Give one family per measured prompt")
     lower_bounds = []
+    family_gains: dict[str, float] = {}
     for arm in references:
         gains = [math.log(r / c) for r, c in zip(steps[arm], steps["candidate"], strict=True)]
         lower_bounds.append(math.exp(mean(gains) - quantile * stdev(gains) / math.sqrt(n)))
+        for family in set(families):
+            gain = math.exp(mean(g for g, f in zip(gains, families, strict=True) if f == family))
+            family_gains[family] = min(gain, family_gains.get(family, gain))
     return AcceptanceSummary(
         lengths={arm: budget / sum(counts) for arm, counts in steps.items()},
         lower_gain=min(lower_bounds),
+        family_gains=family_gains,
     )

@@ -126,6 +126,8 @@ class LocalEvaluationReport(BenchmarkEvidence):
     threshold: Positive | None = None
     required_score: Positive | None = None
     lower_gain: float | None = None
+    # The candidate's average gain per prompt on each family of prompts, if scored by family.
+    family_gains: dict[str, float] = {}
     notes: tuple[str, ...] = ()
 
 
@@ -262,8 +264,14 @@ def summarize_report(target: TargetConfig, report: LocalEvaluationReport) -> Loc
     report = report.model_copy(update={"decision": decision})
     if report.status != "complete":
         return report
+    selection = report.dataset_selection
+    families = (
+        selection.workloads[0].families
+        if selection and target.policy.family_tolerance is not None
+        else ()
+    )
     try:
-        summary = acceptance_summary(target, report.measurements, arms)
+        summary = acceptance_summary(target, report.measurements, arms, families)
     except ValueError:
         return report.model_copy(
             update={"status": "inconclusive", "error_code": "incomplete_measurements"}
@@ -282,6 +290,7 @@ def summarize_report(target: TargetConfig, report: LocalEvaluationReport) -> Loc
             ),
             "required_score": 1 + target.policy.improvement_margin,
             "lower_gain": summary.lower_gain,
+            "family_gains": summary.family_gains,
         }
     )
 

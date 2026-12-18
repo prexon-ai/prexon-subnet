@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from pathlib import Path
@@ -29,17 +30,23 @@ def keep(text: str, kind: str) -> bool:
     return sentences >= sum(map(len, lines)) / 2
 
 
+DATA_FILES = (".parquet", ".jsonl")
+# JSON lines files are read in groups of this many lines, like a parquet row group.
+JSONL_GROUP = 1000
+
+
 def list_files(pool: DatasetPool, cache: Path) -> list[str]:
-    """Every parquet file under the pool's folders, sorted; listed once per pinned revision."""
+    """Every data file under the pool's folders, sorted; listed once per pinned revision."""
     listing = cache / "listings" / f"{pool.repo_id.replace('/', '--')}@{pool.revision}.json"
-    if listing.exists():
-        files: dict[str, list[str]] = json.loads(listing.read_text())
-    else:
+    files: dict[str, list[str]] = json.loads(listing.read_text()) if listing.exists() else {}
+    # Pools sharing a repository share its listing: list only folders not seen before.
+    missing = sorted(set(pool.folders) - set(files))
+    if missing:
         from huggingface_hub import HfApi
 
         api = HfApi(token=hf_token())
-        files = {
-            folder: sorted(
+        for folder in missing:
+            files[folder] = sorted(
                 entry.path
                 for entry in api.list_repo_tree(
                     pool.repo_id,
@@ -48,15 +55,13 @@ def list_files(pool: DatasetPool, cache: Path) -> list[str]:
                     path_in_repo=folder,
                     recursive=True,
                 )
-                if entry.path.endswith(".parquet") and hasattr(entry, "size")
+                if entry.path.endswith(DATA_FILES) and hasattr(entry, "size")
             )
-            for folder in sorted(set(pool.folders))
-        }
         listing.parent.mkdir(parents=True, exist_ok=True)
         listing.write_text(json.dumps(files))
     found = sorted({path for folder in pool.folders for path in files.get(folder, [])})
     if not found:
-        raise ValueError(f"No parquet files in {pool.repo_id} under {list(pool.folders)}")
+        raise ValueError(f"No data files in {pool.repo_id} under {list(pool.folders)}")
     return found
 
 
@@ -77,11 +82,41 @@ def fetch(pool: DatasetPool, file: str, directory: Path) -> Path:
     )
 
 
+@functools.lru_cache(maxsize=8)
+def _line_offsets(path: Path) -> list[int]:
+    offsets, position = [], 0
+    with path.open("rb") as lines:
+        for line in lines:
+            offsets.append(position)
+            position += len(line)
+    return offsets
+
+
 def group_sizes(path: Path) -> list[int]:
+    if path.suffix == ".jsonl":
+        count = len(_line_offsets(path))
+        return [min(JSONL_GROUP, count - start) for start in range(0, count, JSONL_GROUP)]
     import pyarrow.parquet as pq
 
     metadata = pq.ParquetFile(path).metadata
     return [metadata.row_group(i).num_rows for i in range(metadata.num_row_groups)]
+
+
+def read_records(path: Path, group: int, columns: list[str]) -> list[dict[str, Any]]:
+    """One group of rows, each with just these columns; a JSON line lacking one reads None."""
+    if path.suffix == ".jsonl":
+        offsets = _line_offsets(path)[group * JSONL_GROUP : (group + 1) * JSONL_GROUP]
+        records = []
+        with path.open("rb") as lines:
+            for offset in offsets:
+                lines.seek(offset)
+                row = json.loads(lines.readline())
+                records.append({c: row.get(c) for c in columns})
+        return records
+    import pyarrow.parquet as pq
+
+    table = pq.ParquetFile(path).read_row_group(group, columns=columns)
+    return table.to_pylist()
 
 
 def read_group(path: Path, group: int, column: str) -> list[str]:

@@ -70,10 +70,12 @@ def local_config(set_config, tmp_path, tmp_path_factory, monkeypatch):
 class Tokenizer:
     """One token per character of the messages, so a prompt's tokens spell its text."""
 
-    def apply_chat_template(self, messages, **kwargs):
+    def apply_chat_template(self, messages, tools=None, reasoning_effort=None, **kwargs):
         import json
 
         assert kwargs == {"tokenize": True, "add_generation_prompt": True, "return_dict": False}
+        if tools is not None or reasoning_effort is not None:
+            messages = {"messages": messages, "reasoning": reasoning_effort, "tools": tools}
         return [ord(c) for c in json.dumps(messages, sort_keys=True)]
 
 
@@ -88,7 +90,8 @@ def fake_hub(monkeypatch):
         found = sorted(
             str(p.relative_to(root))
             for folder in pool.folders
-            for p in (root / folder).rglob("*.parquet")
+            for p in (root / folder).rglob("*")
+            if p.suffix in (".parquet", ".jsonl")
         )
         if not found:
             raise ValueError(f"No parquet files in {pool.repo_id}")

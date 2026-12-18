@@ -5,9 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Revision = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
@@ -19,6 +19,23 @@ Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 
 class FrozenModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+class AdditiveModel(FrozenModel):
+    """A model that gained fields after it shipped. The JSON leaves those fields out while
+    they hold their default, so every config, plan and result written before them keeps its
+    hash, and light validators still replay the published ledger."""
+
+    ADDED: ClassVar[tuple[str, ...]] = ()
+
+    @model_serializer(mode="wrap")
+    def _omit_added_defaults(self, handler: Any) -> Any:
+        data = handler(self)
+        fields = type(self).model_fields
+        for name in self.ADDED:
+            if getattr(self, name) == fields[name].get_default(call_default_factory=True):
+                data.pop(name, None)
+        return data
 
 
 def identity(value: BaseModel, *, exclude: set[str] | None = None) -> str:
@@ -75,24 +92,72 @@ def validate_buckets(buckets: tuple[LengthBucket, ...]) -> None:
         raise ValueError("Input length buckets must not overlap")
 
 
-class DatasetPool(FrozenModel):
+# The mix shelf of a conversation pool: prompts of any length up to the longest bucket.
+ANY_LENGTH = "any"
+
+
+class DatasetPool(AdditiveModel):
     """A pinned Hugging Face dataset that one category's prompts are drawn from at random."""
+
+    ADDED: ClassVar[tuple[str, ...]] = (
+        "format",
+        "request_list",
+        "family",
+        "reasoning",
+        "exclude",
+        "tools_column",
+        "template_column",
+        "template_cap",
+        "templates",
+    )
 
     category: Name
     repo_id: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
     revision: Revision
-    # Every parquet file under these folders can be drawn; a round downloads a few at random.
+    # Every parquet or JSON lines file under these folders can be drawn; a round downloads a
+    # few at random.
     folders: tuple[str, ...] = Field(min_length=1)
     column: str = Field(default="text", min_length=1)
     files_per_round: int = Field(default=1, ge=1, le=16)
     # "prose" keeps pages that are mostly sentences; "code" drops minified and data files
     # and shows each file to the model as a code block.
     filter: Literal["prose", "code"] = "prose"
+    # "text": each row is a document, shown under a request. "messages": each row is a
+    # conversation, cut after one of its user or tool turns. "question": each row is one
+    # user message.
+    format: Literal["text", "messages", "question"] = "text"
+    # The request list a text pool's documents are shown under; by default its category's.
+    request_list: Name | None = None
+    # Scoring group: a head must not get slower on any family (Policy.family_tolerance).
+    family: Name | None = None
+    # reasoning_effort values, one drawn per prompt; empty keeps chat_template_kwargs as is.
+    reasoning: tuple[str, ...] = ()
+    # Rows whose column holds one of these values are never drawn.
+    exclude: dict[str, tuple[str | bool, ...]] = {}
+    # The column holding the tool definitions a conversation may call.
+    tools_column: str = ""
+    # Rows share a template when their first user message starts with the same 100
+    # characters, or, with this column, when its value matches up to "__".
+    template_column: str = ""
+    # At most about this many rows per template: rows of more common templates are drawn
+    # less, by the counts in competitions/templates/<category>.json, whose hash is `templates`.
+    template_cap: int = Field(default=0, ge=0)
+    templates: Digest | None = None
+
+    @model_validator(mode="after")
+    def valid_format(self) -> DatasetPool:
+        if (self.template_cap > 0) != (self.templates is not None):
+            raise ValueError("A template cap needs its template counts, and only then")
+        if self.format != "text" and self.request_list is not None:
+            raise ValueError("Only document pools are shown under requests")
+        if self.format == "question" and (self.tools_column or self.template_column):
+            raise ValueError("Question pools have no tools or template column")
+        return self
 
 
 class DatasetConfig(FrozenModel):
-    # Each round's prompts are random rows of these datasets, each under a request drawn from
-    # its category's list ("Explain what this code does.").
+    # Each round's prompts are random rows of these datasets: documents under a request drawn
+    # from their list ("Explain what this code does."), conversations and questions as asked.
     pools: tuple[DatasetPool, ...] = Field(min_length=1)
     requests: dict[Name, tuple[str, ...]]
     chat_template_kwargs: dict[str, str | bool | int] = {}
@@ -109,16 +174,28 @@ class DatasetConfig(FrozenModel):
         if not shares or abs(sum(shares) - 100) > 1e-9:
             raise ValueError("Dataset mix percentages must add up to 100")
         names = {b.name for b in self.buckets}
-        if any(set(lengths) - names for lengths in self.mix.values()):
-            raise ValueError("Dataset mix names an unknown length bucket")
+        if ANY_LENGTH in names:
+            raise ValueError(f"The length bucket name {ANY_LENGTH!r} is reserved")
+        pools = {pool.category: pool for pool in self.pools}
+        for category, lengths in self.mix.items():
+            pool = pools.get(category)
+            # Documents fill length shelves; conversations keep the length they have.
+            allowed = names if pool is None or pool.format == "text" else {ANY_LENGTH}
+            if set(lengths) - allowed:
+                raise ValueError("Dataset mix names an unknown length bucket")
         categories = [pool.category for pool in self.pools]
         if len(categories) != len(set(categories)) or set(categories) != set(self.mix):
             raise ValueError("Give exactly one dataset pool for each category of the mix")
-        if set(self.requests) != set(self.mix) or not all(
+        lists = {p.request_list or p.category for p in self.pools if p.format == "text"}
+        if set(self.requests) != lists or not all(
             requests and all(r.strip() for r in requests) for requests in self.requests.values()
         ):
             raise ValueError("Give each category of the mix a nonempty list of requests")
         return self
+
+    def longest(self) -> int:
+        """The most input tokens any prompt may have."""
+        return max(b.max_tokens for b in self.buckets)
 
     @property
     def digest(self) -> str:
@@ -143,13 +220,18 @@ class Workload(FrozenModel):
         return self
 
 
-class Policy(FrozenModel):
+class Policy(AdditiveModel):
+    ADDED: ClassVar[tuple[str, ...]] = ("family_tolerance",)
+
     # A head wins when, with this confidence, it needs more than this margin fewer target
     # verify steps per prompt than the reference head.
     improvement_margin: float = Field(default=0.015, ge=0, lt=1)
     confidence: float = Field(default=0.95, gt=0.5, lt=1)
     max_checkpoint_bytes: int = Field(default=4 * 1024**3, ge=1024)
     max_job_seconds: int = Field(default=7200, ge=60)
+    # And when, on every family of prompts, its average gain per prompt is no worse than
+    # this fraction below the reference (0.02: at most 2% slower). None: no family check.
+    family_tolerance: float | None = Field(default=None, ge=0, lt=1)
 
 
 class PublicReference(FrozenModel):

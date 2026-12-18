@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tempfile
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from fractions import Fraction
 from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
-from evaluation.datasets import draws
+from evaluation.datasets import conversations, draws
+from shared import targets
 from shared.datasets import (
     DatasetEvidence,
     Prompt,
@@ -20,7 +22,7 @@ from shared.datasets import (
     RoundPlan,
     SelectedWorkload,
 )
-from shared.targets import DatasetPool, TargetConfig
+from shared.targets import ANY_LENGTH, DatasetPool, LengthBucket, TargetConfig
 
 
 def seed_digest(target: TargetConfig, seed: str) -> str:
@@ -80,18 +82,30 @@ def indices(size: int, count: int, seed: str) -> list[int]:
 TEMPLATE_SLACK = 256
 # Rows longer than this many characters are past the longest shelf: never tokenized.
 LONGEST_TEXT = 100_000
+# Conversation turns past this many characters per token of the longest shelf never fit.
+CHARS_PER_TOKEN = 4
+# When a pool's drawn files run out of usable rows, a round reads up to this many more.
+MORE_FILES = 4
+
+
+def _number(text: str) -> int:
+    return int(hashlib.sha256(text.encode()).hexdigest(), 16)
 
 
 def _rows(
-    files: list[tuple[str, Path]], column: str, domain: str
-) -> Iterator[tuple[str, int, str]]:
-    """Each file's rows in seeded order, the files taking turns so a round mixes them."""
+    files: list[tuple[str, Path]],
+    read: Callable[[Path, int], list[Any]],
+    domain: str,
+    more: Iterable[tuple[str, Path]] = (),
+) -> Iterator[tuple[str, int, Any]]:
+    """Each file's rows in seeded order, the files taking turns so a round mixes them; then,
+    only if those run out, the rows of `more` files, fetched one at a time."""
 
-    def one(file: str, path: Path) -> Iterator[tuple[str, int, str]]:
+    def one(file: str, path: Path) -> Iterator[tuple[str, int, Any]]:
         sizes = draws.group_sizes(path)
         offsets = list(accumulate(sizes, initial=0))
         for group in indices(len(sizes), len(sizes), f"{domain}:{file}:groups"):
-            texts = draws.read_group(path, group, column)
+            texts = read(path, group)
             for i in indices(len(texts), len(texts), f"{domain}:{file}:{group}"):
                 yield file, offsets[group] + i, texts[i]
 
@@ -103,6 +117,65 @@ def _rows(
                 streams.remove(stream)
             else:
                 yield item
+    for file, path in more:
+        yield from one(file, path)
+
+
+def pool_columns(pool: DatasetPool) -> list[str]:
+    extra = [pool.tools_column, pool.template_column, *pool.exclude]
+    return list(dict.fromkeys([pool.column, *(c for c in extra if c)]))
+
+
+def _reader(pool: DatasetPool) -> Callable[[Path, int], list[Any]]:
+    if pool.format == "text":
+        return lambda path, group: draws.read_group(path, group, pool.column)
+    columns = pool_columns(pool)
+    return lambda path, group: draws.read_records(path, group, columns)
+
+
+def usable(
+    pool: DatasetPool, record: dict[str, Any], longest: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[int]] | None:
+    """A conversation row as chat messages, its tools and the turns a prompt may end at
+    (those short enough to fit `longest` tokens); None for rows never drawn."""
+    if any(record.get(column) in values for column, values in pool.exclude.items()):
+        return None
+    try:
+        if pool.format == "question":
+            text = record.get(pool.column)
+            conversation = [{"role": "user", "content": text if isinstance(text, str) else ""}]
+        else:
+            conversation = conversations.messages(record.get(pool.column))
+        tools = conversations.tools(record.get(pool.tools_column)) if pool.tools_column else []
+    except conversations.Unusable:
+        return None
+    budget = CHARS_PER_TOKEN * longest - len(json.dumps(tools))
+    lengths = list(accumulate(len(m["content"]) for m in conversation))
+    points = [i for i in conversations.cut_points(conversation) if lengths[i] <= budget]
+    return (conversation, tools, points) if points else None
+
+
+def template_key(pool: DatasetPool, record: dict[str, Any], conversation: list[Any]) -> str:
+    value = record.get(pool.template_column) if pool.template_column else None
+    return conversations.template(conversation, value)
+
+
+def _conversation(
+    pool: DatasetPool, record: dict[str, Any], tag: str, counts: dict[str, int], longest: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int] | None:
+    """One prompt's messages from a conversation row, its tools and the turn it ends at;
+    None for rows never drawn or, for common templates, not drawn this time."""
+    found = usable(pool, record, longest)
+    if found is None:
+        return None
+    conversation, tools, points = found
+    if pool.template_cap:
+        count = counts.get(template_key(pool, record, conversation), 0)
+        # A template with more rows than the cap is drawn in proportion cap/count.
+        if count > pool.template_cap and _number(f"{tag}:template") % count >= pool.template_cap:
+            return None
+    turn = points[_number(f"{tag}:turn") % len(points)]
+    return conversation[: turn + 1], tools, turn
 
 
 def _draw(
@@ -112,34 +185,61 @@ def _draw(
     needed: dict[str, int],
     tokenizer: Any,
     domain: str,
+    counts: dict[str, int],
+    more: Iterable[tuple[str, Path]] = (),
 ) -> list[Prompt]:
     """Distinct prompts from random rows of one pool, until each length shelf is full."""
     policy = target.datasets
     assert policy is not None
-    requests = policy.requests[pool.category]
+    buckets = policy.buckets if pool.format == "text" else (any_length(target),)
     left = dict(needed)
     found: list[Prompt] = []
     seen: set[str] = set()
-    for file, row, text in _rows(files, pool.column, domain):
-        shelves = [b for b in policy.buckets if left.get(b.name)]
+    for file, row, record in _rows(files, _reader(pool), domain, more):
+        shelves = [b for b in buckets if left.get(b.name)]
         if not shelves:
             break
-        if len(text) > LONGEST_TEXT or not draws.keep(text, pool.filter):
-            continue
-        request = int(hashlib.sha256(f"{domain}:{file}:{row}".encode()).hexdigest(), 16) % len(
-            requests
-        )
-        body = f"```\n{text}\n```" if pool.filter == "code" else text
-        content = f"{requests[request]}\n\n{body}"
-        if len(content.encode()) + TEMPLATE_SLACK < min(b.min_tokens for b in shelves):
-            continue
-        ids = tokenizer.apply_chat_template(
-            [{"role": "user", "content": content}],
-            tokenize=True,
-            add_generation_prompt=True,
-            return_dict=False,
-            **policy.chat_template_kwargs,
-        )
+        tag = f"{domain}:{file}:{row}"
+        kwargs: dict[str, Any] = dict(policy.chat_template_kwargs)
+        request = turn = 0
+        if pool.format == "text":
+            text = record
+            if len(text) > LONGEST_TEXT or not draws.keep(text, pool.filter):
+                continue
+            requests = policy.requests[pool.request_list or pool.category]
+            request = _number(tag) % len(requests)
+            body = f"```\n{text}\n```" if pool.filter == "code" else text
+            # Users paste first and then ask about "the above text".
+            above = re.search(r"\babove\b", requests[request], re.I)
+            content = (
+                f"{body}\n\n{requests[request]}" if above else f"{requests[request]}\n\n{body}"
+            )
+            if len(content.encode()) + TEMPLATE_SLACK < min(b.min_tokens for b in shelves):
+                continue
+            messages: list[dict[str, Any]] = [{"role": "user", "content": content}]
+        else:
+            built = _conversation(pool, record, tag, counts, policy.longest())
+            if built is None:
+                continue
+            messages, tools, turn = built
+            if tools:
+                kwargs["tools"] = tools
+        reasoning = ""
+        if pool.reasoning:
+            reasoning = pool.reasoning[_number(f"{tag}:reasoning") % len(pool.reasoning)]
+            kwargs["reasoning_effort"] = reasoning
+        try:
+            ids = tokenizer.apply_chat_template(
+                messages,
+                tokenize=True,
+                add_generation_prompt=True,
+                return_dict=False,
+                **kwargs,
+            )
+        except Exception:
+            if pool.format == "text":
+                raise
+            continue  # a conversation the chat template rejects
         shelf = next((b for b in shelves if b.min_tokens <= len(ids) <= b.max_tokens), None)
         if shelf is None:
             continue
@@ -148,7 +248,13 @@ def _draw(
             bucket=shelf.name,
             input_ids=tuple(ids),
             origin=PromptOrigin(
-                repo_id=pool.repo_id, revision=pool.revision, file=file, row=row, request=request
+                repo_id=pool.repo_id,
+                revision=pool.revision,
+                file=file,
+                row=row,
+                request=request,
+                turn=turn,
+                reasoning=reasoning,
             ),
         )
         if prompt.identity in seen:
@@ -164,6 +270,35 @@ def _draw(
     return found
 
 
+def any_length(target: TargetConfig) -> LengthBucket:
+    """The shelf of conversations and questions: any length up to the longest bucket's."""
+    assert target.datasets is not None
+    return LengthBucket(name=ANY_LENGTH, min_tokens=1, max_tokens=target.datasets.longest())
+
+
+def template_counts(pool: DatasetPool) -> dict[str, int]:
+    """How many rows share each common template (competitions/templates/<category>.json)."""
+    if pool.templates is None:
+        return {}
+    data = (targets.COMPETITIONS_DIR / "templates" / f"{pool.category}.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != pool.templates:
+        raise ValueError(f"Template counts of {pool.category} do not match their hash")
+    table = json.loads(data)
+    if table["cap"] != pool.template_cap:
+        raise ValueError(f"Template counts of {pool.category} were made for another cap")
+    counts: dict[str, int] = table["counts"]
+    return counts
+
+
+def families(target: TargetConfig, categories: list[str]) -> tuple[str, ...]:
+    """Each prompt's family, from its pool, when the competition scores families."""
+    assert target.datasets is not None
+    family = {pool.category: pool.family for pool in target.datasets.pools}
+    if not any(family.values()):
+        return ()
+    return tuple(family[c] or c for c in categories)
+
+
 def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
     """A round's prompts: random rows of random files of each pool, picked by the seed.
 
@@ -175,22 +310,27 @@ def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
         raise ValueError("Target has no dataset configuration")
     resolved_seed = seed_digest(target, seed)
     tokenizer = draws.load_tokenizer(target)
+    counts = {pool.category: template_counts(pool) for pool in policy.pools}
     cache.mkdir(parents=True, exist_ok=True)
     prompts: dict[str, Prompt] = {}
     drawn: dict[int, list[str]] = {}
     workloads = []
     with tempfile.TemporaryDirectory(prefix=".round-", dir=cache) as temporary:
         files: dict[str, list[tuple[str, Path]]] = {}
+        spare: dict[str, list[str]] = {}
         for pool in policy.pools:
             listed = draws.list_files(pool, cache)
-            picks = indices(
+            # The same seeded order as drawing files_per_round alone, then the spare files.
+            order = indices(
                 len(listed),
-                min(pool.files_per_round, len(listed)),
+                min(pool.files_per_round + MORE_FILES, len(listed)),
                 f"{resolved_seed}:{pool.category}:files",
             )
             files[pool.category] = [
-                (listed[i], draws.fetch(pool, listed[i], Path(temporary))) for i in picks
+                (listed[i], draws.fetch(pool, listed[i], Path(temporary)))
+                for i in order[: pool.files_per_round]
             ]
+            spare[pool.category] = [listed[i] for i in order[pool.files_per_round :]]
         # Same request count shares the same sample at every concurrency/output budget.
         for workload in target.workloads:
             if workload.requests not in drawn:
@@ -202,7 +342,17 @@ def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
                         continue
                     domain = f"{resolved_seed}:{workload.requests}:{pool.category}"
                     for prompt in _draw(
-                        target, pool, files[pool.category], needed, tokenizer, domain
+                        target,
+                        pool,
+                        files[pool.category],
+                        needed,
+                        tokenizer,
+                        domain,
+                        counts[pool.category],
+                        (
+                            (file, draws.fetch(pool, file, Path(temporary)))
+                            for file in spare[pool.category]
+                        ),
                     ):
                         prompts[prompt.identity] = prompt
                         selected.append(prompt.identity)
@@ -211,8 +361,13 @@ def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
             order = indices(
                 len(selected), len(selected), f"{resolved_seed}:order:{workload.requests}"
             )
+            prompt_ids = tuple(selected[i] for i in order)
             workloads.append(
-                SelectedWorkload(name=workload.name, prompt_ids=tuple(selected[i] for i in order))
+                SelectedWorkload(
+                    name=workload.name,
+                    prompt_ids=prompt_ids,
+                    families=families(target, [prompts[p].category for p in prompt_ids]),
+                )
             )
     plan = RoundPlan(
         datasets=policy.digest,
@@ -269,8 +424,11 @@ def validate_plan(target: TargetConfig, plan: RoundPlan, seed: str) -> None:
             workload.requests, policy.mix
         ):
             raise ValueError("Dataset category/length quota mismatch")
+        if selected.families != families(target, [p.category for p in records]):
+            raise ValueError("Dataset prompt families mismatch")
         for record in records:
-            bucket = next((b for b in policy.buckets if b.name == record.bucket), None)
+            shelves = (*policy.buckets, any_length(target))
+            bucket = next((b for b in shelves if b.name == record.bucket), None)
             if (
                 bucket is None
                 or not bucket.min_tokens <= len(record.input_ids) <= bucket.max_tokens
@@ -332,6 +490,9 @@ def validate_selection(
             categories[category] += count
             lengths[bucket] += count
         expected_categories = dict(categories)
+        drawn = [c for c, n in sorted(categories.items()) for _ in range(n)]
+        if Counter(selected.families) != Counter(families(target, drawn)):
+            raise ValueError("Dataset evidence families mismatch")
         if selection.category_counts[
             workload.name
         ] != expected_categories or selection.bucket_counts[workload.name] != {

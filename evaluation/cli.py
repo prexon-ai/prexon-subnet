@@ -226,6 +226,9 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
             f"with the validator's confidence, and it needs more than "
             f"{report.required_score:.3f}x"
         )
+    if report.family_gains:
+        gains = ", ".join(f"{f} {g:.3f}x" for f, g in sorted(report.family_gains.items()))
+        print(f"Average gain per prompt by family (each must stay near 1x or above): {gains}")
     if report.error_code:
         print(f"Evaluation incomplete: {report.error_code}")
     print(f"Report: {output.resolve()}")
