@@ -134,6 +134,36 @@ def test_a_round_reads_more_files_only_when_its_files_run_out(tmp_path):
     assert {p.origin.file for p in plan.prompts if p.category == "chat"} == {first}
 
 
+def test_even_files_gives_no_file_more_than_its_share(tmp_path):
+    from evaluation.datasets.sampling import indices, seed_digest
+
+    hub, datasets = prepared_pool(tmp_path)
+    files = ["data/a.parquet", "data/b.parquet", "data/c.parquet"]
+
+    def chat_files(even):
+        pools = [
+            p.model_copy(update={"files_per_round": 2, "even_files": even})
+            if p.category == "chat"
+            else p
+            for p in datasets.pools
+        ]
+        config = dataset_target(datasets.model_copy(update={"pools": tuple(pools)}))
+        order = indices(3, 3, f"{seed_digest(config, 'seed')}:chat:files")
+        for name in files:
+            texts = [f"Chat page {name}{i} {SENTENCE}" for i in range(30)]
+            write_parquet(hub / "org/chat" / name, "text", texts)
+        # The second file drawn has one usable row.
+        write_parquet(hub / "org/chat" / files[order[1]], "text", [f"One {SENTENCE}", *[MENU] * 40])
+        plan = select_round(config, tmp_path, "seed")
+        return order, Counter(p.origin.file for p in plan.prompts if p.category == "chat")
+
+    order, taken = chat_files(even=False)
+    assert taken == {files[order[0]]: 7, files[order[1]]: 1}
+    # With even_files the first file stops at 4 of the 8 chat prompts and a spare file fills in.
+    order, taken = chat_files(even=True)
+    assert taken == {files[order[0]]: 4, files[order[1]]: 1, files[order[2]]: 3}
+
+
 def test_rows_are_kept_only_as_prose_or_readable_code():
     assert draws.keep(f"Title\n{SENTENCE} {SENTENCE}", "prose")
     assert not draws.keep(MENU, "prose")

@@ -109,6 +109,7 @@ class DatasetPool(AdditiveModel):
         "template_column",
         "template_cap",
         "templates",
+        "even_files",
     )
 
     category: Name
@@ -143,6 +144,9 @@ class DatasetPool(AdditiveModel):
     # less, by the counts in competitions/templates/<category>.json, whose hash is `templates`.
     template_cap: int = Field(default=0, ge=0)
     templates: Digest | None = None
+    # True: no file gives more than its share of the pool's prompts (files_per_round shares,
+    # rounded up), so a round does not lean on one file; spare files fill what is left.
+    even_files: bool = False
 
     @model_validator(mode="after")
     def valid_format(self) -> DatasetPool:

@@ -7,7 +7,7 @@ import json
 import re
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from fractions import Fraction
 from itertools import accumulate
 from pathlib import Path
@@ -97,9 +97,11 @@ def _rows(
     read: Callable[[Path, int], list[Any]],
     domain: str,
     more: Iterable[tuple[str, Path]] = (),
+    full: Collection[str] = (),
 ) -> Iterator[tuple[str, int, Any]]:
     """Each file's rows in seeded order, the files taking turns so a round mixes them; then,
-    only if those run out, the rows of `more` files, fetched one at a time."""
+    only if those run out, the rows of `more` files, fetched one at a time. A file stops
+    as soon as the caller puts it in `full`."""
 
     def one(file: str, path: Path) -> Iterator[tuple[str, int, Any]]:
         sizes = draws.group_sizes(path)
@@ -107,6 +109,8 @@ def _rows(
         for group in indices(len(sizes), len(sizes), f"{domain}:{file}:groups"):
             texts = read(path, group)
             for i in indices(len(texts), len(texts), f"{domain}:{file}:{group}"):
+                if file in full:
+                    return
                 yield file, offsets[group] + i, texts[i]
 
     streams = [one(file, path) for file, path in files]
@@ -195,7 +199,10 @@ def _draw(
     left = dict(needed)
     found: list[Prompt] = []
     seen: set[str] = set()
-    for file, row, record in _rows(files, _reader(pool), domain, more):
+    share = -(-sum(needed.values()) // pool.files_per_round) if pool.even_files else 0
+    taken: Counter[str] = Counter()
+    full: set[str] = set()
+    for file, row, record in _rows(files, _reader(pool), domain, more, full):
         shelves = [b for b in buckets if left.get(b.name)]
         if not shelves:
             break
@@ -262,6 +269,9 @@ def _draw(
         seen.add(prompt.identity)
         left[shelf.name] -= 1
         found.append(prompt)
+        taken[file] += 1
+        if taken[file] == share:
+            full.add(file)
     short = sorted(name for name, count in left.items() if count)
     if short:
         raise ValueError(
