@@ -22,6 +22,7 @@ from validator.backup import restore_state
 from validator.chain import BittensorChain
 from validator.config import (
     ARTIFACT_ROOT,
+    GPU_PROVIDER,
     NETUID,
     NETWORK,
     POLL_SECONDS,
@@ -197,19 +198,19 @@ def main() -> None:
                     raise ValueError("Live targets require three separate Hippius S3 stores")
                 if not PUBLIC_ARTIFACT_BASE_URL:
                     raise ValueError("Live targets require a public Hippius release base URL")
-            provider: FallbackProvider | None = None
+            provider: LiumProvider | VastProvider | None = None
             if targets or state.active_sessions():
-                from validator.providers.fallback import FallbackProvider
                 from validator.providers.lium import LiumProvider
                 from validator.providers.vast import VastProvider
 
                 if not store.bucket:
                     raise ValueError("GPU workers require S3-compatible artifact storage")
-                # Lium first, Vast.ai when Lium has no machine: each only if its key is set.
-                provider = FallbackProvider(
-                    LiumProvider(LIUM_API_KEY, SESSION_MAX_COST) if LIUM_API_KEY else None,
-                    VastProvider(VAST_API_KEY, SESSION_MAX_COST) if VAST_API_KEY else None,
-                )
+                if GPU_PROVIDER == "vast":
+                    provider = VastProvider(VAST_API_KEY, SESSION_MAX_COST)
+                elif GPU_PROVIDER == "lium":
+                    provider = LiumProvider(LIUM_API_KEY, SESSION_MAX_COST)
+                else:
+                    raise ValueError(f"GPU_PROVIDER must be lium or vast, not {GPU_PROVIDER!r}")
             admission = None if args.once else AdmissionService()
             publications = None if args.once else PublicationService()
             controller = Controller(

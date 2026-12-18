@@ -72,9 +72,8 @@ cp .env.example .env
 
 - **Validator:** network, netuid, wallet and the Hippius S3 key.
 - **Evaluation:** the API key of Lium, Vast.ai or both (Lium also needs its template),
-  Hugging Face token and SSH key, for GPU rentals. The validator rents from Lium first and
-  from Vast.ai when Lium has no matching machine or cannot be used (for example, its
-  template still names an older worker image). Vast.ai has no rental time limit: only the
+  Hugging Face token and SSH key, for GPU rentals. `GPU_PROVIDER` chooses where the
+  validator rents: `lium` (the default) or `vast`, one at a time. Vast.ai has no rental time limit: only the
   validator deletes its instances, so keep it running while a session is open. On Vast.ai the validator takes the host with the highest
   GPU power limit, the cheapest among those, and skips hosts whose speed score shows a fault.
   A Vast.ai machine that fails during a session or is too slow for a head is banned: the

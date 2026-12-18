@@ -43,6 +43,8 @@ if EARLY_QUEUE_DEPTH < 1 or SCHEDULE_SECONDS < 0:
 # max_job_seconds is left. Heads it did not reach or cut short go first in the next session.
 SESSION_SECONDS = 86400
 SESSION_MAX_COST = 100
+# Where the validator rents GPUs: lium or vast (Vast.ai).
+GPU_PROVIDER = _env.get("GPU_PROVIDER") or "lium"
 # Each head of an acceptance job gets this long, counted from the end of the one before (the
 # first from the job's start; a head with almost no accepted tokens takes ~50 min on a healthy
 # GPU). A head still running then means the GPU is too slow: the session ends and the next one

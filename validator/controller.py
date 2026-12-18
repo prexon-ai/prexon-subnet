@@ -51,7 +51,8 @@ log = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from validator.admission import AdmissionService
     from validator.chain import BittensorChain
-    from validator.providers.fallback import FallbackProvider
+    from validator.providers.lium import LiumProvider
+    from validator.providers.vast import VastProvider
     from validator.publication import PublicationService
 
 
@@ -62,7 +63,7 @@ class Controller:
         state: State,
         store: ArtifactStore,
         chain: BittensorChain,
-        provider: FallbackProvider | None,
+        provider: LiumProvider | VastProvider | None,
         *,
         admission: AdmissionService | None = None,
         publications: PublicationService | None = None,
