@@ -26,6 +26,7 @@ def acceptance_summary(
     measurements: tuple[Measurement, ...],
     arms: tuple[str, ...],
     families: tuple[str, ...] = (),
+    files: tuple[int, ...] = (),
 ) -> AcceptanceSummary:
     """Compare heads prompt by prompt: each prompt's gain is the reference's verify steps over
     the candidate's, for the same output tokens. Live serving makes a prompt's steps vary from
@@ -55,14 +56,33 @@ def acceptance_summary(
             raise ValueError("Incomplete output budget or verify step counts")
         steps[arm] = m.request_steps
     n = workload.requests
-    quantile = float(student_t.ppf(1 - (1 - target.policy.confidence) / len(references), n - 1))
     if families and len(families) != n:
         raise ValueError("Give one family per measured prompt")
+    groups = len(set(files))
+    if files and (len(files) != n or groups < 2):
+        raise ValueError("Give one source file per measured prompt, from two files or more")
+    # With source files, each file is one sample: fewer degrees of freedom.
+    samples = groups if files else n
+    quantile = float(
+        student_t.ppf(1 - (1 - target.policy.confidence) / len(references), samples - 1)
+    )
     lower_bounds = []
     family_gains: dict[str, float] = {}
     for arm in references:
         gains = [math.log(r / c) for r, c in zip(steps[arm], steps["candidate"], strict=True)]
-        lower_bounds.append(math.exp(mean(gains) - quantile * stdev(gains) / math.sqrt(n)))
+        spread = stdev(gains) / math.sqrt(n)
+        if files:
+            # Prompts from one file behave alike, so each file's summed deviation from the
+            # mean counts as one sample (a cluster-robust standard error).
+            average = mean(gains)
+            sums: dict[int, float] = {}
+            for gain, file in zip(gains, files, strict=True):
+                sums[file] = sums.get(file, 0.0) + gain - average
+            clustered = (
+                math.sqrt(groups / (groups - 1) * math.fsum(s * s for s in sums.values())) / n
+            )
+            spread = max(spread, clustered)
+        lower_bounds.append(math.exp(mean(gains) - quantile * spread))
         for family in set(families):
             gain = math.exp(mean(g for g, f in zip(gains, families, strict=True) if f == family))
             family_gains[family] = min(gain, family_gains.get(family, gain))

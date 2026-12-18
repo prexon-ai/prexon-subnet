@@ -60,17 +60,21 @@ class Prompt(FrozenModel):
 
 
 class SelectedWorkload(AdditiveModel):
-    ADDED: ClassVar[tuple[str, ...]] = ("families",)
+    ADDED: ClassVar[tuple[str, ...]] = ("families", "files")
 
     name: Name
     prompt_ids: tuple[Digest, ...] = Field(min_length=1)
     # Each prompt's family, in prompt order, when the competition scores families.
     families: tuple[Name, ...] = ()
+    # Each prompt's source file, numbered in (repo, file) order, when the bound counts files.
+    files: tuple[Annotated[int, Field(ge=0)], ...] = ()
 
     @model_validator(mode="after")
     def one_family_per_prompt(self) -> SelectedWorkload:
         if self.families and len(self.families) != len(self.prompt_ids):
             raise ValueError("Give one family per prompt, or none")
+        if self.files and len(self.files) != len(self.prompt_ids):
+            raise ValueError("Give one source file per prompt, or none")
         return self
 
 

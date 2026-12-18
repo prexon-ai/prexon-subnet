@@ -578,6 +578,50 @@ def test_a_head_slower_on_one_family_loses_however_fast_overall(tmp_path, monkey
         assert (decision.outcome, decision.reason) == (outcome, reason)
 
 
+def clustered(config):
+    return config.model_copy(
+        update={"policy": config.policy.model_copy(update={"cluster_by_file": True})}
+    )
+
+
+def test_a_gain_from_one_source_file_is_not_confident(tmp_path, monkeypatch):
+    from evaluation.scoring import score_benchmark
+    from tests.factories import job, steps_result
+
+    config = conversation_pools(tmp_path, monkeypatch)
+    for t, outcome in [(config, "won"), (clustered(config), "lost")]:
+        plan = select_round(t, tmp_path, "seed")
+        origins = {p.identity: (p.origin.repo_id, p.origin.file) for p in plan.prompts}
+        files = [origins[i] for i in plan.workloads[0].prompt_ids]
+        # Over twice as fast on every prompt of one file, no faster on the others.
+        candidate = [3 if f == min(files) else 7 for f in files]
+        result = steps_result(job(t), candidate=candidate, public=[7] * len(files))
+        result = result.model_copy(update={"dataset_selection": plan.evidence()})
+        decision = score_benchmark(t, result, ("candidate", "public"))
+        assert decision.outcome == outcome, (decision, len(set(files)))
+
+
+def test_source_files_are_checked(tmp_path, monkeypatch):
+    from evaluation.datasets.sampling import validate_plan, validate_selection
+
+    config = clustered(conversation_pools(tmp_path, monkeypatch))
+    plan = select_round(config, tmp_path, "seed")
+    workload = plan.workloads[0]
+    groups = len(set(workload.files))
+    assert len(workload.files) == len(workload.prompt_ids) and groups >= 2
+    validate_selection(config, plan.evidence())
+    shifted = tuple((f + 1) % groups for f in workload.files)
+    for files in (shifted, ()):
+        changed = (workload.model_copy(update={"files": files}),)
+        with pytest.raises(ValueError, match="files mismatch"):
+            validate_plan(config, plan.model_copy(update={"workloads": changed}), "seed")
+    stripped = plan.evidence().model_copy(
+        update={"workloads": (workload.model_copy(update={"files": ()}),)}
+    )
+    with pytest.raises(ValueError, match="files mismatch"):
+        validate_selection(config, stripped)
+
+
 def test_settings_written_before_a_field_existed_keep_their_hash():
     from shared.datasets import PromptOrigin, SelectedWorkload
     from shared.targets import DatasetPool, Policy
@@ -594,9 +638,11 @@ def test_settings_written_before_a_field_existed_keep_their_hash():
     }
     assert "format" in DatasetPool(**pool, format="question").model_dump(mode="json")
     assert "family_tolerance" not in Policy().model_dump_json()
+    assert "cluster_by_file" not in Policy().model_dump_json()
     origin = PromptOrigin(repo_id="r", revision="b" * 40, file="f", row=1, request=0)
     assert set(origin.model_dump()) == {"repo_id", "revision", "file", "row", "request"}
-    assert "families" not in SelectedWorkload(name="main", prompt_ids=("a" * 64,)).model_dump()
+    workload = SelectedWorkload(name="main", prompt_ids=("a" * 64,)).model_dump()
+    assert "families" not in workload and "files" not in workload
 
 
 def test_conversation_settings_are_checked(tmp_path, monkeypatch):

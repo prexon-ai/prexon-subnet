@@ -270,8 +270,9 @@ def summarize_report(target: TargetConfig, report: LocalEvaluationReport) -> Loc
         if selection and target.policy.family_tolerance is not None
         else ()
     )
+    files = selection.workloads[0].files if selection and target.policy.cluster_by_file else ()
     try:
-        summary = acceptance_summary(target, report.measurements, arms, families)
+        summary = acceptance_summary(target, report.measurements, arms, families, files)
     except ValueError:
         return report.model_copy(
             update={"status": "inconclusive", "error_code": "incomplete_measurements"}

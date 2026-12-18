@@ -299,6 +299,15 @@ def families(target: TargetConfig, categories: list[str]) -> tuple[str, ...]:
     return tuple(family[c] or c for c in categories)
 
 
+def source_files(target: TargetConfig, prompts: list[Prompt]) -> tuple[int, ...]:
+    """Each prompt's source file as a number, when the competition's bound counts files."""
+    if not target.policy.cluster_by_file:
+        return ()
+    keys = [(p.origin.repo_id, p.origin.file) for p in prompts]
+    number = {key: i for i, key in enumerate(sorted(set(keys)))}
+    return tuple(number[key] for key in keys)
+
+
 def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
     """A round's prompts: random rows of random files of each pool, picked by the seed.
 
@@ -367,6 +376,7 @@ def select_round(target: TargetConfig, cache: Path, seed: str) -> RoundPlan:
                     name=workload.name,
                     prompt_ids=prompt_ids,
                     families=families(target, [prompts[p].category for p in prompt_ids]),
+                    files=source_files(target, [prompts[p] for p in prompt_ids]),
                 )
             )
     plan = RoundPlan(
@@ -426,6 +436,8 @@ def validate_plan(target: TargetConfig, plan: RoundPlan, seed: str) -> None:
             raise ValueError("Dataset category/length quota mismatch")
         if selected.families != families(target, [p.category for p in records]):
             raise ValueError("Dataset prompt families mismatch")
+        if selected.files != source_files(target, records):
+            raise ValueError("Dataset prompt files mismatch")
         for record in records:
             shelves = (*policy.buckets, any_length(target))
             bucket = next((b for b in shelves if b.name == record.bucket), None)
@@ -493,6 +505,16 @@ def validate_selection(
         drawn = [c for c, n in sorted(categories.items()) for _ in range(n)]
         if Counter(selected.families) != Counter(families(target, drawn)):
             raise ValueError("Dataset evidence families mismatch")
+        files = set(selected.files)
+        if target.policy.cluster_by_file != bool(files) or (
+            files
+            and (
+                len(selected.files) != workload.requests
+                or files != set(range(len(files)))
+                or len(files) < 2
+            )
+        ):
+            raise ValueError("Dataset evidence files mismatch")
         if selection.category_counts[
             workload.name
         ] != expected_categories or selection.bucket_counts[workload.name] != {

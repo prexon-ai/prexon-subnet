@@ -51,8 +51,9 @@ def score_benchmark(
     tolerance = target.policy.family_tolerance
     selection = result.dataset_selection
     families = selection.workloads[0].families if selection and tolerance is not None else ()
+    files = selection.workloads[0].files if selection and target.policy.cluster_by_file else ()
     try:
-        summary = acceptance_summary(target, result.measurements, arms, families)
+        summary = acceptance_summary(target, result.measurements, arms, families, files)
     except ValueError:
         return inconclusive("missing_measurement")
     won = summary.lower_gain > 1 + target.policy.improvement_margin + 1e-12

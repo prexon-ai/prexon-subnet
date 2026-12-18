@@ -221,7 +221,7 @@ class Workload(FrozenModel):
 
 
 class Policy(AdditiveModel):
-    ADDED: ClassVar[tuple[str, ...]] = ("family_tolerance",)
+    ADDED: ClassVar[tuple[str, ...]] = ("family_tolerance", "cluster_by_file")
 
     # A head wins when, with this confidence, it needs more than this margin fewer target
     # verify steps per prompt than the reference head.
@@ -232,6 +232,9 @@ class Policy(AdditiveModel):
     # And when, on every family of prompts, its average gain per prompt is no worse than
     # this fraction below the reference (0.02: at most 2% slower). None: no family check.
     family_tolerance: float | None = Field(default=None, ge=0, lt=1)
+    # True: the confidence bound treats the prompts of one source file as one sample, since
+    # prompts from the same file behave alike; it never comes out narrower than without.
+    cluster_by_file: bool = False
 
 
 class PublicReference(FrozenModel):
