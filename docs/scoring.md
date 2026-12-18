@@ -43,14 +43,23 @@ prompt:
 ```text
 score  = output tokens ÷ verify steps
 gain_i = reference steps on prompt i ÷ head steps on prompt i
-lower  = exp(mean(log gain_i) − t × sd(log gain_i) ÷ √n)
+lower  = exp(mean(log gain_i) − t × se)
 ```
 
-`n` is the number of prompts (2,000) and `t` the one-sided 95% Student t quantile with
-n − 1 degrees of freedom. A head wins when `lower` is above 1.015: with 95% confidence it
-needs more than 1.5% fewer steps per prompt than the reference. The more the gains vary
-from prompt to prompt, the wider this margin: in practice a head needs a real gain somewhat
-above 1.5%.
+A session's prompts come from a few dozen source files, and prompts from the same file
+behave alike, so the spread counts each file once. `se` is the larger of two standard
+errors of `mean(log gain_i)`:
+
+- over prompts: `sd(log gain_i) ÷ √n`, with `n` the number of prompts (2,000);
+- over files: `√(G ÷ (G − 1) × Σ_f d_f²) ÷ n`, with `G` the number of source files and
+  `d_f` the sum of `log gain_i − mean(log gain_i)` over file `f`'s prompts.
+
+`t` is the one-sided 95% Student t quantile with G − 1 degrees of freedom. A head wins when
+`lower` is above 1.01: with 95% confidence it needs more than 1% fewer steps per prompt
+than the reference. The more the gains vary from prompt to prompt and from file to file,
+the wider this margin: in practice a head needs a gain of about 2.5% in the session. Sessions
+before the file rule (`cluster_by_file` in the policy) used the spread over prompts alone,
+with n − 1 degrees of freedom, and a 1.5% margin; they are scored as before.
 
 A head must also not get slower on any family of prompts (chat, documents, instructions,
 maths, agents; see [datasets](datasets.md#mix)): on each family its average gain,

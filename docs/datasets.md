@@ -124,8 +124,9 @@ each evaluation, with the seed block. It holds:
   length bucket and `origin`: the dataset, revision, file and row it was built from,
   which request of its list it was given, the message a conversation was cut after
   (`turn`, from 0) and its reasoning effort.
-- `workloads`: which prompts each workload served, in order, by `id`, and each prompt's
-  family.
+- `workloads`: which prompts each workload served, in order, by `id`, each prompt's
+  family, and the number of its source file (files sorted by dataset and path), which the
+  [bound](scoring.md#score) counts once each.
 
 The text itself is not republished: it belongs to the pages' and files' authors under
 each dataset's licence. To read a prompt, fetch its row:

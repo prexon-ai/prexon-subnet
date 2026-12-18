@@ -32,7 +32,7 @@ reference. Each competition is a file in [`competitions/`](competitions/), and
    the first win) serve the same 2,000 prompts, drawn fresh each session from real chats,
    instructions, documents, code, maths and agent traces, and the validator counts how
    many verify steps the target needs for each prompt.
-4. **Win.** A head wins if it needs more than 1.5% fewer steps per prompt than the
+4. **Win.** A head wins if it needs more than 1% fewer steps per prompt than the
    current winner, with 95% confidence, and is no more than 2% slower on any family of
    prompts. Fewer steps for the same output is faster serving.
 5. **Earn.** Each competition has a share of the subnet's emissions (Qwen4: 30%). Its

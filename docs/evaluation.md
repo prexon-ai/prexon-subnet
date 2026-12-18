@@ -20,7 +20,7 @@ prompts all come from there, so you measure on the validator's benchmark.
 | Mode | Measures | Reports |
 | --- | --- | --- |
 | `head` (default) | Your head only | Acceptance length, plus throughput, latency and acceptance rate |
-| `full` | Your head and one reference: `--incumbent-head` (the winner) or `--public-head` | Both acceptance lengths, the lower bound of your gain per prompt, and the validator's verdict: whether it clears the 1.5% margin |
+| `full` | Your head and one reference: `--incumbent-head` (the winner) or `--public-head` | Both acceptance lengths, the lower bound of your gain per prompt, and the validator's verdict: whether it clears the 1% margin |
 
 Each head serves the workload once in its own engine, as on the validator.
 

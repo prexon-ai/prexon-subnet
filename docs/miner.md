@@ -55,7 +55,7 @@ uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/h
 
 It reports both heads' acceptance length (tokens per verify step), your gain per prompt
 over the winner and on each family of prompts, and whether it passes the validator's
-rules: the 1.5% margin, and no family more than 2% slower. Add `--size light` for a cheaper screening run. See
+rules: the 1% margin, and no family more than 2% slower. Add `--size light` for a cheaper screening run. See
 [evaluation](evaluation.md) for setup, how to download the winner head and the other
 modes.
 

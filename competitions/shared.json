@@ -18,11 +18,12 @@
     }
   ],
   "policy": {
-    "improvement_margin": 0.015,
+    "improvement_margin": 0.01,
     "confidence": 0.95,
     "max_checkpoint_bytes": 4294967296,
     "max_job_seconds": 8400,
-    "family_tolerance": 0.02
+    "family_tolerance": 0.02,
+    "cluster_by_file": true
   },
   "datasets": {
     "pools": [
