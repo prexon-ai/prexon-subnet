@@ -6,6 +6,10 @@ instruction sets, maths questions and agent and tool-calling sessions. There is 
 bank to learn: a session builds 2,000 prompts from a few files picked out of hundreds, and
 every head and reference in the session gets exactly the same ones.
 
+Each dataset's prompts come from at least three files picked at random, and no file gives
+more than its share (a third of the dataset's prompts with three files): when a file runs
+short, a spare file fills in. One file's style cannot then decide a session.
+
 ## Sources
 
 | Family | Category | Dataset | Prompts are |

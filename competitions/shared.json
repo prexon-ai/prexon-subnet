@@ -35,7 +35,8 @@
           "data"
         ],
         "column": "conversation",
-        "files_per_round": 2,
+        "files_per_round": 3,
+        "even_files": true,
         "format": "messages",
         "family": "chat",
         "reasoning": [
@@ -59,7 +60,8 @@
           "data"
         ],
         "column": "conversation_a",
-        "files_per_round": 1,
+        "files_per_round": 3,
+        "even_files": true,
         "format": "messages",
         "family": "chat",
         "reasoning": [
@@ -78,7 +80,8 @@
           "data"
         ],
         "column": "text",
-        "files_per_round": 1,
+        "files_per_round": 3,
+        "even_files": true,
         "filter": "prose",
         "family": "documents",
         "reasoning": [
@@ -116,6 +119,7 @@
         ],
         "column": "text",
         "files_per_round": 3,
+        "even_files": true,
         "filter": "prose",
         "category": "multilingual",
         "family": "documents",
@@ -154,6 +158,7 @@
         ],
         "column": "content",
         "files_per_round": 4,
+        "even_files": true,
         "filter": "code",
         "family": "documents",
         "reasoning": [
@@ -170,7 +175,8 @@
           "finemath-3plus"
         ],
         "column": "text",
-        "files_per_round": 1,
+        "files_per_round": 3,
+        "even_files": true,
         "filter": "prose",
         "family": "documents",
         "reasoning": [
@@ -187,7 +193,8 @@
           "7M"
         ],
         "column": "conversations",
-        "files_per_round": 2,
+        "files_per_round": 3,
+        "even_files": true,
         "format": "messages",
         "family": "instructions",
         "reasoning": [
@@ -211,7 +218,8 @@
           "Gen"
         ],
         "column": "conversations",
-        "files_per_round": 1,
+        "files_per_round": 3,
+        "even_files": true,
         "format": "messages",
         "family": "instructions",
         "reasoning": [
@@ -231,6 +239,7 @@
         ],
         "column": "messages",
         "files_per_round": 4,
+        "even_files": true,
         "format": "messages",
         "family": "instructions",
         "reasoning": [
@@ -250,6 +259,7 @@
         ],
         "column": "question",
         "files_per_round": 3,
+        "even_files": true,
         "format": "question",
         "family": "maths",
         "reasoning": [
@@ -267,7 +277,8 @@
           "data"
         ],
         "column": "conversations",
-        "files_per_round": 2,
+        "files_per_round": 3,
+        "even_files": true,
         "format": "messages",
         "family": "agents",
         "reasoning": [
@@ -286,7 +297,8 @@
           "open_datasets"
         ],
         "column": "conversations",
-        "files_per_round": 2,
+        "files_per_round": 3,
+        "even_files": true,
         "format": "messages",
         "family": "agents",
         "reasoning": [
