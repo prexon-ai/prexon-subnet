@@ -101,8 +101,9 @@ SSH_PUBLIC_KEY=~/.ssh/id_ed25519.pub
   `competitions/shared.json` (image, tag and digest must match exactly), with start
   command `sleep infinity` and port 22.
 - **Hugging Face token:** required; every download uses it, and nothing is rented without
-  it. It is sent to the pod, so use a read-only token. Prompts come partly from The Stack,
-  which is gated: accept its terms first (see [datasets](datasets.md#sources)).
+  it. It is sent to the pod, so use a read-only token. Prompts come partly from The Stack
+  and Infinity-Instruct, which are gated: accept their terms first (see
+  [datasets](datasets.md#sources)).
 - **Hardware:** the competition's `hardware` settings choose the machine, including a
   minimum download speed, since each rental downloads the target model.
 

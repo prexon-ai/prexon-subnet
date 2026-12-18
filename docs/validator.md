@@ -113,7 +113,8 @@ Rules:
 To add a public reference, package the published head with `prexon-miner package`, store
 it with `prexon-validator --publish-reference PACKAGE`, and set `"public_reference":
 {"artifact": "<printed SHA-256>", "method": "dflash2"}`. Prompts are drawn as in
-[datasets](datasets.md); the Hugging Face token needs The Stack's terms accepted.
+[datasets](datasets.md); the Hugging Face token needs The Stack's and
+Infinity-Instruct's terms accepted.
 
 ### Qualify a competition
 
