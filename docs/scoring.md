@@ -19,7 +19,7 @@ Each head serves one workload of [prompts](datasets.md), once, in its own engine
 
 | Concurrent requests | Requests | Output tokens |
 | --- | --- | --- |
-| 24 | 2,000 | 512 |
+| 24 | 2,000 | 1,024 |
 
 The engine reports the target's verify steps for every request. Each head is compared on
 the same prompts and GPU with one reference: the current winner, or the public reference
@@ -51,6 +51,12 @@ n − 1 degrees of freedom. A head wins when `lower` is above 1.015: with 95% co
 needs more than 1.5% fewer steps per prompt than the reference. The more the gains vary
 from prompt to prompt, the wider this margin: in practice a head needs a real gain somewhat
 above 1.5%.
+
+A head must also not get slower on any family of prompts (chat, documents, instructions,
+maths, agents; see [datasets](datasets.md#mix)): on each family its average gain,
+`exp(mean(log gain_i))` over that family's prompts, must be at least 0.98. A head that
+wins overall but is more than 2% slower on one family loses with the reason
+`family_regression`. Sessions before this rule had no families and are scored as before.
 
 It must also pass these checks:
 
