@@ -15,6 +15,7 @@ from shared.targets import (
     FrozenModel,
     Positive,
     Revision,
+    StepCostTable,
     TargetConfig,
 )
 
@@ -332,6 +333,8 @@ class ModelHistory(ModelSummary):
     # waited this many seconds. None for a retired model.
     session_queue_depth: int | None = Field(default=None, ge=1)
     session_wait_seconds: float | None = Field(default=None, ge=0)
+    # What a verify step costs by head layout, when the competition prices layouts.
+    step_costs: StepCostTable | None = None
     # In the order the heads will run.
     queue: tuple[QueuedSubmission, ...] = ()
     # Newest result first.

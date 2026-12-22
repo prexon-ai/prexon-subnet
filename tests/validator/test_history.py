@@ -4,6 +4,7 @@ import struct
 from shared.artifacts import ArtifactStore, package_checkpoint
 from shared.contracts import Commitment, DashboardSnapshot, Decision, ModelHistory, ModelIndex
 from tests.factories import evidence, make_checkpoint, provenance, target
+from tests.shared.test_step_cost import TABLE
 from tests.validator.test_publication import add_next_winner, winning_state
 from validator.config import EARLY_QUEUE_DEPTH, SCHEDULE_SECONDS
 from validator.dashboard import publish_snapshot
@@ -98,6 +99,13 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     # These winners were released to a local directory, which nobody can download from.
     assert newest.checkpoint_url is None
     assert "private" not in model.model_dump_json()
+    assert model.step_costs is None  # this competition doesn't price layouts
+    _, priced = build_history(
+        state, (profile.model_copy(update={"step_costs": TABLE}),), owners, 300, 20
+    )
+    # The dashboard shows the table each head's step cost comes from.
+    assert priced[summary.id].step_costs == TABLE
+    assert json.loads(priced[summary.id].model_dump_json())["step_costs"]["blocks"]["4"] == [1, 1]
     for session in state.active_sessions():
         state.finish_session(session["id"], 301)
     index, _ = build_history(state, (profile,), owners, 302, 20)

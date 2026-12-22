@@ -109,6 +109,7 @@ def _history(
         submissions=tuple(submissions),
         session_queue_depth=EARLY_QUEUE_DEPTH if active else None,
         session_wait_seconds=SCHEDULE_SECONDS if active else None,
+        step_costs=target.step_costs,
     )
 
 
