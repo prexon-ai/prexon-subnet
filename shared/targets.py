@@ -261,8 +261,61 @@ class SimilarityPolicy(FrozenModel):
         return self
 
 
-class TargetConfig(FrozenModel):
+class BaseLayout(FrozenModel):
+    """The layout every table entry is relative to: one verify step with it costs 1."""
+
+    block_size: int = Field(ge=2)
+    num_hidden_layers: int = Field(ge=1)
+    intermediate_size: int = Field(ge=1)
+    num_attention_heads: int = Field(ge=1)
+    num_key_value_heads: int = Field(ge=1)
+
+
+class StepCostTable(FrozenModel):
+    """What one verify step costs by head layout, relative to `base`, measured once on the
+    competition's hardware (see shared/step_cost.py)."""
+
+    version: str = Field(min_length=1)
+    # Requests the engine runs at once, and each level's weight in the head's cost.
+    levels: tuple[int, ...] = Field(min_length=1)
+    weights: tuple[Positive, ...]
+    base: BaseLayout
+    # Step cost by block size, per level (measured with the base draft).
+    blocks: dict[int, tuple[Positive, ...]]
+    # Step cost by number of draft layers at the base block size, per level; straight lines
+    # between the measured layer counts.
+    layers: dict[int, tuple[Positive, ...]]
+    # Extra step cost per million parameters added to each draft layer, per level.
+    width_per_million: tuple[float, ...]
+    # Layouts the table prices; the target's own layer count bounds the layers a head reads.
+    intermediate_size: tuple[int, int]
+    attention_heads: tuple[int, int]
+    key_value_heads: tuple[int, int]
+    max_target_layer_ids: int = Field(ge=1)
+    target_layers: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def consistent(self) -> StepCostTable:
+        n = len(self.levels)
+        rows = [*self.blocks.values(), *self.layers.values(), self.weights, self.width_per_million]
+        if any(len(row) != n for row in rows):
+            raise ValueError("Every cost table row needs one value per level")
+        b = self.base
+        if (
+            self.blocks.get(b.block_size) != (1.0,) * n
+            or self.layers.get(b.num_hidden_layers) != (1.0,) * n
+        ):
+            raise ValueError("The base layout must cost exactly 1 at every level")
+        for low, high in (self.intermediate_size, self.attention_heads, self.key_value_heads):
+            if not 1 <= low <= high:
+                raise ValueError("Invalid layout range")
+        return self
+
+
+class TargetConfig(AdditiveModel):
     """One competition: the target model and the exact benchmark its drafters are measured on."""
+
+    ADDED: ClassVar[tuple[str, ...]] = ("step_costs",)
 
     # The competition's public ID is its model ID.
     model_id: CompetitionId
@@ -292,6 +345,9 @@ class TargetConfig(FrozenModel):
     # Extra SGLang flags for every arm, and for the arms that load a draft.
     server_args: tuple[str, ...] = ()
     draft_server_args: tuple[str, ...] = ()
+    # With a step cost table, heads may change the layouts it prices, set their own block size,
+    # and a score is acceptance divided by the head's step cost.
+    step_costs: StepCostTable | None = None
 
     @model_validator(mode="after")
     def valid_profile(self) -> TargetConfig:

@@ -138,7 +138,10 @@ def _reference_fingerprint(
         if not _matches_target(manifest, target):
             return None
         validate_checkpoint(
-            head, target.policy.max_checkpoint_bytes, schemas=qualification.checkpoint_schemas
+            head,
+            target.policy.max_checkpoint_bytes,
+            schemas=qualification.checkpoint_schemas,
+            step_costs=target.step_costs,
         )
         return _fingerprint(head, target)
     except (OSError, ValueError, tarfile.TarError, EOFError, UnicodeError, zlib.error):
@@ -199,7 +202,10 @@ def prepare_commitment(
         if qualification is None:
             return None
         validate_checkpoint(
-            head, target.policy.max_checkpoint_bytes, schemas=qualification.checkpoint_schemas
+            head,
+            target.policy.max_checkpoint_bytes,
+            schemas=qualification.checkpoint_schemas,
+            step_costs=target.step_costs,
         )
         candidate = _fingerprint(head, target)
         references: dict[str, Fingerprint] = {}

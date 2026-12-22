@@ -14,6 +14,9 @@ from shared.targets import FrozenModel, TargetConfig
 class AcceptanceSummary(FrozenModel):
     # Output tokens per verify step for each head; the target alone makes 1.
     lengths: dict[str, float]
+    # Each head's step cost from the competition's table (1 without one): a score is its
+    # length divided by this.
+    costs: dict[str, float] = {}
     # The smallest lower confidence bound of the candidate's per-prompt gain over a reference.
     lower_gain: float
     # Per family of prompts, the candidate's smallest average gain per prompt over a reference
@@ -29,8 +32,9 @@ def acceptance_summary(
     files: tuple[int, ...] = (),
 ) -> AcceptanceSummary:
     """Compare heads prompt by prompt: each prompt's gain is the reference's verify steps over
-    the candidate's, for the same output tokens. Live serving makes a prompt's steps vary from
-    run to run, so the bound comes from the spread over all prompts."""
+    the candidate's, for the same output tokens, times the reference's step cost over the
+    candidate's. Live serving makes a prompt's steps vary from run to run, so the bound comes
+    from the spread over all prompts."""
     references = [arm for arm in arms if arm != "candidate"]
     if (
         "candidate" not in arms
@@ -44,7 +48,7 @@ def acceptance_summary(
     if len(rows) != len(measurements) or rows.keys() != {(workload.name, a) for a in arms}:
         raise ValueError("Missing, duplicate, or unexpected measurements")
     budget = workload.requests * workload.output_tokens
-    steps = {}
+    steps, costs = {}, {}
     for arm in arms:
         m = rows[workload.name, arm]
         if (
@@ -54,7 +58,10 @@ def acceptance_summary(
             or max(m.request_steps) > workload.output_tokens
         ):
             raise ValueError("Incomplete output budget or verify step counts")
+        if target.step_costs is not None and m.step_cost is None:
+            raise ValueError("Missing step cost")
         steps[arm] = m.request_steps
+        costs[arm] = m.step_cost if target.step_costs is not None else 1.0
     n = workload.requests
     if families and len(families) != n:
         raise ValueError("Give one family per measured prompt")
@@ -69,7 +76,10 @@ def acceptance_summary(
     lower_bounds = []
     family_gains: dict[str, float] = {}
     for arm in references:
-        gains = [math.log(r / c) for r, c in zip(steps[arm], steps["candidate"], strict=True)]
+        priced = math.log(costs[arm] / costs["candidate"])
+        gains = [
+            math.log(r / c) + priced for r, c in zip(steps[arm], steps["candidate"], strict=True)
+        ]
         spread = stdev(gains) / math.sqrt(n)
         if files:
             # Prompts from one file behave alike, so each file's summed deviation from the
@@ -88,6 +98,7 @@ def acceptance_summary(
             family_gains[family] = min(gain, family_gains.get(family, gain))
     return AcceptanceSummary(
         lengths={arm: budget / sum(counts) for arm, counts in steps.items()},
+        costs=costs,
         lower_gain=min(lower_bounds),
         family_gains=family_gains,
     )

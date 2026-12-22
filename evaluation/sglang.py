@@ -63,8 +63,12 @@ def server_command(
         "DFLASH",
         "--speculative-draft-model-path",
         str(draft),
-        "--speculative-num-draft-tokens",
-        str(target.draft_tokens),
+        # With a step cost table, each head's config.json sets its own block size.
+        *(
+            ()
+            if target.step_costs
+            else ("--speculative-num-draft-tokens", str(target.draft_tokens))
+        ),
         *target.draft_server_args,
     ]
 

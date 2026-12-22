@@ -64,6 +64,7 @@ def _history(
                 crowned=crowned,
                 speedup=decision.score,
                 previous_best=decision.threshold,
+                step_cost=decision.step_cost,
                 share=shares.get(row["id"], 0),
                 checkpoint_url=release.checkpoint_url if release else None,
                 seed_block=job.round_context.seed_block if job.round_context else None,

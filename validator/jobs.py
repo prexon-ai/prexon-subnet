@@ -113,6 +113,7 @@ async def run_job(
                 path,
                 job.target.policy.max_checkpoint_bytes,
                 schemas=qualification.checkpoint_schemas,
+                step_costs=job.target.step_costs,
             )
             if (
                 manifest.target_id != job.target.model_id

@@ -16,8 +16,10 @@ from evaluation.datasets.sampling import materialize, select_round
 from evaluation.scoring import hardware_matches
 from evaluation.sglang import Arm, launch_server
 from evaluation.telemetry import recording
+from shared.checkpoints import strict_json
 from shared.contracts import BenchmarkEvidence, ExecutionTimings, HardwareEvidence, Measurement
 from shared.datasets import DatasetEvidence, RoundPlan
+from shared.step_cost import head_cost
 from shared.targets import TargetConfig
 
 
@@ -115,6 +117,11 @@ async def measure_configurations(
             raise ValueError("Local target snapshot needs a config.json")
         timings["target_staging_seconds"] = time.perf_counter() - staging_started
         for arm, path in checkpoints.items():
+            cost = (
+                head_cost(target.step_costs, strict_json((path / "config.json").read_bytes()))
+                if target.step_costs
+                else None
+            )
             if progress:
                 progress(arm, None)
             launched = time.perf_counter()
@@ -125,7 +132,12 @@ async def measure_configurations(
                     timings.get("engine_startup_seconds", 0) + time.perf_counter() - launched
                 )
                 for w in measured_target.workloads:
-                    measurements.append(await engine.measure(w, arm))
+                    measured = await engine.measure(w, arm)
+                    if cost:
+                        measured = measured.model_copy(
+                            update={"step_cost": cost.cost, "step_cost_factors": cost.factors}
+                        )
+                    measurements.append(measured)
             if progress:
                 progress(arm, measurements[-1])
         return BenchmarkEvidence(

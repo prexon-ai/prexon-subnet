@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import Field
 
 from shared.datasets import DatasetEvidence, RoundContext
 from shared.releases import WinnerRelease
-from shared.targets import CompetitionId, Digest, FrozenModel, Positive, Revision, TargetConfig
+from shared.targets import (
+    AdditiveModel,
+    CompetitionId,
+    Digest,
+    FrozenModel,
+    Positive,
+    Revision,
+    TargetConfig,
+)
 
 
 class FileDigest(FrozenModel):
@@ -22,9 +30,14 @@ class TensorSpec(FrozenModel):
     shape: tuple[int, ...]
 
 
-class CheckpointSchema(FrozenModel):
+class CheckpointSchema(AdditiveModel):
+    ADDED: ClassVar[tuple[str, ...]] = ("config",)
+
     config_sha256: Digest
     tensors: dict[str, TensorSpec] = Field(min_length=1)
+    # The base config.json: with it, and a competition's step cost table, a head may change
+    # the layout fields the table prices (shared/checkpoints.py).
+    config: dict[str, Any] | None = None
 
 
 class Provenance(FrozenModel):
@@ -85,9 +98,11 @@ class EvaluationJob(FrozenModel):
     expected_dataset_selection: DatasetEvidence | None = None
 
 
-class Measurement(FrozenModel):
+class Measurement(AdditiveModel):
     """One head's pass over a workload. Only the verify steps are scored; time and latency
     describe the machine and are reported for information."""
+
+    ADDED: ClassVar[tuple[str, ...]] = ("step_cost", "step_cost_factors")
 
     workload: str
     arm: Literal["candidate", "public", "incumbent"]
@@ -100,6 +115,9 @@ class Measurement(FrozenModel):
     verify_steps: int | None = Field(default=None, ge=1)
     # The target's verify steps for each request, in request order.
     request_steps: tuple[Annotated[int, Field(ge=1)], ...] = ()
+    # The head's step cost from the competition's table, and its value at each level.
+    step_cost: Positive | None = None
+    step_cost_factors: tuple[Positive, ...] = ()
 
     @property
     def throughput(self) -> float:
@@ -146,12 +164,17 @@ class EvaluationResult(BenchmarkEvidence):
     round_context: RoundContext | None = None
 
 
-class Decision(FrozenModel):
+class Decision(AdditiveModel):
+    ADDED: ClassVar[tuple[str, ...]] = ("step_cost",)
+
     outcome: Literal["won", "lost", "inconclusive"]
     reason: str
+    # Acceptance length divided by the head's step cost (1 without a step cost table).
     score: Positive | None = None
     threshold: Positive | None = None
     lower_gain: Positive | None = None
+    # The candidate's step cost, when the competition has a step cost table.
+    step_cost: Positive | None = None
 
 
 class Award(FrozenModel):
@@ -263,12 +286,15 @@ class EvaluatedSubmission(FrozenModel):
     submitted_at: float
     evaluated_at: float
     crowned: bool
-    # Its acceptance length: output tokens per target verify step (the target alone makes 1).
-    # Absent when no score was measured.
+    # Its score: acceptance length (output tokens per target verify step; the target alone
+    # makes 1) divided by its step cost. Absent when no score was measured.
     speedup: float | None = None
-    # The reference head's acceptance length on the same prompts: the winner's, or the
+    # The reference head's score on the same prompts: the winner's, or the
     # public head's before the first win. Absent, like the speedup, when nothing was measured.
     previous_best: float | None = None
+    # Its step cost, when the competition prices layouts: the speedup is its acceptance
+    # length divided by this.
+    step_cost: float | None = None
     # Share of the model's emissions it receives now.
     share: Annotated[float, Field(ge=0, le=1)] = 0
     checkpoint_url: str | None = None

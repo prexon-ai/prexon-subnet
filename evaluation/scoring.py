@@ -27,8 +27,8 @@ def score_benchmark(
     target: TargetConfig, result: BenchmarkEvidence, arms: tuple[str, ...]
 ) -> Decision:
     """Win only if, with the policy's confidence, the candidate needs fewer verify steps per
-    prompt than every reference head by more than the margin. Production adds identity,
-    expiry and qualification gates."""
+    prompt than every reference head by more than the margin, after each head's step cost.
+    Production adds identity, expiry and qualification gates."""
 
     def inconclusive(reason: str) -> Decision:
         return Decision(outcome="inconclusive", reason=reason)
@@ -62,10 +62,12 @@ def score_benchmark(
     if won and tolerance is not None:
         if any(gain < 1 - tolerance - 1e-12 for gain in summary.family_gains.values()):
             won, reason = False, "family_regression"
+    scores = {arm: length / summary.costs[arm] for arm, length in summary.lengths.items()}
     return Decision(
         outcome="won" if won else "lost",
         reason=reason,
-        score=summary.lengths["candidate"],
-        threshold=max(length for arm, length in summary.lengths.items() if arm != "candidate"),
+        score=scores["candidate"],
+        threshold=max(score for arm, score in scores.items() if arm != "candidate"),
         lower_gain=summary.lower_gain,
+        step_cost=summary.costs["candidate"] if target.step_costs is not None else None,
     )
