@@ -147,12 +147,12 @@ def test_the_competition_table_prices_the_public_layout_at_one(monkeypatch):
     assert head_cost(table, public_layout()).cost == 1
     # Measured: a deeper head costs more, a smaller block less; the block's cost is lumpy.
     assert head_cost(table, public_layout(block=12, layers=8, inter=8192)).cost == pytest.approx(
-        1.240, abs=0.002
+        1.276, abs=0.002
     )
     assert head_cost(table, public_layout(block=2, layers=16)).cost == pytest.approx(
-        0.730, abs=0.002
+        0.622, abs=0.002
     )
-    assert head_cost(table, public_layout(layers=2)).cost == pytest.approx(0.968, abs=0.002)
+    assert head_cost(table, public_layout(layers=2)).cost == pytest.approx(0.977, abs=0.002)
 
 
 def test_the_draft_cost_grows_with_the_square_root_of_the_block_cost():

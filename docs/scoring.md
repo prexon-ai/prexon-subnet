@@ -108,13 +108,18 @@ is changed rarely and announced. At each of those levels `n`:
 block(n)  = the block size's measured step cost
 draft(n)  = layers(n) + L × width(n) × (extra attention and MLP parameters per layer, in millions)
 factor(n) = block(n) + (draft(n) − 1) × √block(n)
-step cost = geometric mean of factor(n) over the six levels, equal weights
+step cost = geometric mean of factor(n) over the six levels, weighted by n
 ```
+
+Each level counts by the tokens it serves: with 24 requests running, a server produces
+24 times as many tokens per step as with one, so its busy periods make up most of what
+users receive, and acceptance is measured at about 24 requests too. Busy steps are
+compute-bound, so drafting many tokens costs most there: a smaller block often pays.
 
 `layers(n)` is the measured cost of `L` draft layers, on a straight line between the
 measured 1, 2, 5, 10 and 16. Each layer costs about 1% with one request running and about
-0.5% with 24; a block of 16 costs 1.32 and a block of 2 0.67. A head of block 12 with
-8 layers and MLP width 8192 costs 1.240, so it must accept 24% more tokens per step than
+0.5% with 24; a block of 16 costs 1.46 and a block of 2 0.58. A head of block 12 with
+8 layers and MLP width 8192 costs 1.276, so it must accept 28% more tokens per step than
 the public head to tie. The square root came from a check of deep and shallow heads at
 blocks 2, 4 and 16: the draft's extra time grows with the block's step time, but more
 slowly. Full attention is charged like the sliding window, and which target layers a head
