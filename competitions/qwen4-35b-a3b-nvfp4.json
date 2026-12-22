@@ -31,7 +31,9 @@
     "bfloat16",
     "--no-ple-offload-embedding",
     "--chunked-prefill-size",
-    "8192"
+    "8192",
+    "--max-running-requests",
+    "32"
   ],
   "draft_server_args": [
     "--speculative-dflash-block-size",
@@ -49,5 +51,5 @@
     "artifact": "38e6dc87008745208744eee9d4f6cd009191f86e883f2affe68f0a0e195ac680",
     "method": "dflash2"
   },
-  "qualification_artifact": "55001daf004e95c82b9d22b98646fcff802038d3fb89d3da6629674de7dbce5a"
+  "qualification_artifact": "e7899e8f1bbddf460a8981ecc483dd6ccaaf616684c3035f234b878df054e4b3"
 }

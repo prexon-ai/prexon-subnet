@@ -21,6 +21,10 @@ Each head serves one workload of [prompts](datasets.md), once, in its own engine
 | --- | --- | --- |
 | 24 | 2,000 | 1,024 |
 
+The engine may hold up to 32 requests (`--max-running-requests 32` in the competition's
+`server_args`): with a cap of exactly 24, SGLang ran only 21 at once after its first start
+on a pod.
+
 The engine reports the target's verify steps for every request. Each head is compared on
 the same prompts and GPU with one reference: the current winner, or the public reference
 until a miner's head has won. The public reference counts as the first winner, but it is
