@@ -21,10 +21,26 @@ They are not part of this repository's lock file; install them in your GPU envir
 
 ## What a head may change
 
-A head must match a layout the competition qualified: the same `config.json` bytes and
-the same tensor names, shapes and dtypes. Only the weight values may differ. Start from
-the public reference's `config.json`. The engine settings, such as block size 8, are set
-by the competition, not by the head.
+Start from the public reference's `config.json`. A head may change these fields, within
+the competition's step cost table (`step_costs` in its settings), and nothing else:
+
+| Field | Allowed |
+| --- | --- |
+| `block_size` and `dflash_config.block_size` (equal) | 2 to 16 |
+| `num_hidden_layers` (and `max_window_layers`, equal to it) | 1 to 16 |
+| `intermediate_size` | 3072 to 12288 |
+| `num_attention_heads` / `num_key_value_heads` | 16 to 32 / 2 to 4, heads divisible by key-value heads |
+| `dflash_config.target_layer_ids` | 1 to 10 target layers, increasing, below 40 |
+| `layer_types` and `use_sliding_window` | all `sliding_attention` (true) or all `full_attention` (false) |
+
+Its tensors must be the public head's, with the shapes its config gives them: one set of
+layer tensors per layer, the MLP and attention projections sized by the width and heads,
+and `fc.weight` as wide as the hidden size times the number of target layers read. The
+dtypes stay the same. The serving engine reads the block size from the head's config.
+
+A bigger or slower layout has a higher [step cost](scoring.md#step-cost), and a head's
+score is its acceptance length divided by it, so a layout only pays when it buys more
+accepted tokens than it costs.
 
 A head whose weights are identical to an earlier submission or to the public reference
 is rejected.

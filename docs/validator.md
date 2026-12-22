@@ -143,7 +143,10 @@ Write the record:
 }
 ```
 
-`checkpoint_schemas` lists every head layout miners may submit; it can't be empty.
+`checkpoint_schemas` lists every head layout miners may submit; it can't be empty. The
+`inspect` output includes the head's config: in a competition with a step cost table
+(`step_costs`), heads may also change the layout fields the table prices from that base
+(see [miner](miner.md#what-a-head-may-change)).
 Publish the record, put the printed digest in the competition's `qualification_artifact`,
 and set `"active": true`:
 
