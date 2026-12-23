@@ -58,10 +58,11 @@ def acceptance_summary(
             or max(m.request_steps) > workload.output_tokens
         ):
             raise ValueError("Incomplete output budget or verify step counts")
-        if target.step_costs is not None and m.step_cost is None:
+        cost = 1.0 if target.step_costs is None else m.step_cost
+        if cost is None:
             raise ValueError("Missing step cost")
         steps[arm] = m.request_steps
-        costs[arm] = m.step_cost if target.step_costs is not None else 1.0
+        costs[arm] = cost
     n = workload.requests
     if families and len(families) != n:
         raise ValueError("Give one family per measured prompt")
