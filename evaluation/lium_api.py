@@ -47,7 +47,8 @@ class RentalRefused(RuntimeError):
     """
 
     def __init__(self, status: int, code: str = "") -> None:
-        super().__init__(f"Lium refused the rental (HTTP {status}{', ' + code if code else ''})")
+        detail = f", {code}" if code else ""
+        super().__init__(f"The provider refused the rental (HTTP {status}{detail})")
         self.status, self.code = status, code
 
 

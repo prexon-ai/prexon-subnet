@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import importlib
 import importlib.metadata
-import os
 import subprocess
 import time
 from collections.abc import Callable, Mapping
@@ -109,7 +108,7 @@ async def measure_configurations(
         if target_path is None:
             target_path = await stage_target_async(
                 target,
-                Path(os.environ.get("PREXON_TARGET_CACHE", "/tmp/prexon-targets")),
+                Path("/tmp/prexon-targets"),
                 deadline,
                 log_dir / "target-staging.log",
             )
