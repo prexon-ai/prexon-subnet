@@ -22,6 +22,10 @@ class AcceptanceSummary(FrozenModel):
     # Per family of prompts, the candidate's smallest average gain per prompt over a reference
     # (geometric mean); empty when the prompts have no families.
     family_gains: dict[str, float] = {}
+    # Per family of prompts, its number of prompts and each head's output tokens per verify
+    # step on them.
+    family_prompts: dict[str, int] = {}
+    family_lengths: dict[str, dict[str, float]] = {}
 
 
 def acceptance_summary(
@@ -97,9 +101,21 @@ def acceptance_summary(
         for family in set(families):
             gain = math.exp(mean(g for g, f in zip(gains, families, strict=True) if f == family))
             family_gains[family] = min(gain, family_gains.get(family, gain))
+    family_prompts = {family: families.count(family) for family in set(families)}
+    family_lengths = {
+        family: {
+            arm: count
+            * workload.output_tokens
+            / sum(s for s, f in zip(counts, families, strict=True) if f == family)
+            for arm, counts in steps.items()
+        }
+        for family, count in family_prompts.items()
+    }
     return AcceptanceSummary(
         lengths={arm: budget / sum(counts) for arm, counts in steps.items()},
         costs=costs,
         lower_gain=min(lower_bounds),
         family_gains=family_gains,
+        family_prompts=family_prompts,
+        family_lengths=family_lengths,
     )

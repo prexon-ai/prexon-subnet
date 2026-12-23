@@ -7,12 +7,16 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from evaluation.scoring import benchmark_summary
 from shared.artifacts import ArtifactStore
 from shared.contracts import (
     Commitment,
     Decision,
     EvaluatedSubmission,
     EvaluationJob,
+    EvaluationReport,
+    EvaluationResult,
+    FamilyResult,
     HeadProgress,
     ModelHistory,
     ModelIndex,
@@ -20,7 +24,7 @@ from shared.contracts import (
     QueuedSubmission,
 )
 from shared.targets import TargetConfig
-from validator.competition import reward_shares
+from validator.competition import reference_arm, reward_shares
 from validator.config import EARLY_QUEUE_DEPTH, PUBLIC_ARTIFACT_BASE_URL, SCHEDULE_SECONDS
 from validator.ledger import prompts_key
 from validator.public_files import publish_file
@@ -31,6 +35,42 @@ def model_slug(model_id: str, revision: str, length: int = 7) -> str:
     """A stable, URL-safe name for one model revision, e.g. `qwen3-8b-1a2b3c4`."""
     name = re.sub(r"[^a-z0-9]+", "-", model_id.rsplit("/", 1)[-1].lower()).strip("-")
     return f"{name or 'model'}-{revision[:length]}"
+
+
+def _report(state: State, job: EvaluationJob, decision: Decision) -> EvaluationReport | None:
+    """The numbers a verdict was decided on, recomputed from the stored result by the code
+    that decided it."""
+    if decision.lower_gain is None:
+        return None
+    families: tuple[FamilyResult, ...] = ()
+    stored = state.job_result(job.job_id)
+    try:
+        if stored is not None:
+            reference = reference_arm(job)
+            result = EvaluationResult.model_validate_json(stored)
+            summary = benchmark_summary(job.target, result, ("candidate", reference))
+            costs = summary.costs
+            families = tuple(
+                FamilyResult(
+                    family=family,
+                    prompts=summary.family_prompts[family],
+                    score=lengths["candidate"] / costs["candidate"],
+                    reference_score=lengths[reference] / costs[reference],
+                    gain=summary.family_gains[family],
+                )
+                for family, lengths in sorted(summary.family_lengths.items())
+            )
+    except ValueError:
+        families = ()  # A result this code can no longer read still has its verdict.
+    policy = job.target.policy
+    return EvaluationReport(
+        reason=decision.reason,
+        lower_gain=decision.lower_gain,
+        confidence=policy.confidence,
+        margin=policy.improvement_margin,
+        family_tolerance=policy.family_tolerance,
+        families=families,
+    )
 
 
 def _history(
@@ -45,6 +85,7 @@ def _history(
     releases: dict[str, Any],
     now: float,
     progress: Mapping[str, tuple[HeadProgress, ...]],
+    reports: dict[str, EvaluationReport | None],
 ) -> ModelHistory:
     submissions = []
     for row in state.result_rows(target):
@@ -55,6 +96,8 @@ def _history(
         release = releases.get(row["id"]) if crowned else None
         job = EvaluationJob.model_validate_json(row["job"])
         prompts = prompts_key(job.dataset_plan_digest) if job.dataset_plan_digest else None
+        if job.job_id not in reports:  # A decided job never changes: work its report out once.
+            reports[job.job_id] = _report(state, job, decision)
         submissions.append(
             EvaluatedSubmission(
                 submission_id=row["id"],
@@ -72,6 +115,7 @@ def _history(
                 prompts_url=f"{PUBLIC_ARTIFACT_BASE_URL}/{prompts}"
                 if prompts and state.metadata(f"published:{prompts}")
                 else None,
+                report=reports[job.job_id],
             )
         )
     submissions.sort(key=lambda s: (s.evaluated_at, s.submission_id), reverse=True)
@@ -121,8 +165,11 @@ def build_history(
     now: float,
     block: int,
     progress: Mapping[str, tuple[HeadProgress, ...]] | None = None,
+    reports: dict[str, EvaluationReport | None] | None = None,
 ) -> tuple[ModelIndex, dict[str, ModelHistory]]:
-    """Every model the validator has run, active or not, from its own database."""
+    """Every model the validator has run, active or not, from its own database. `reports`
+    keeps each decided job's report between calls."""
+    reports = {} if reports is None else reports
     enabled = {target_key(t): t for t in targets}
     # An enabled model is described by its current profile; a past one by its last.
     known = {target_key(t): t for t in state.models()} | enabled
@@ -156,6 +203,7 @@ def build_history(
             releases=releases,
             now=now,
             progress=progress or {},
+            reports=reports,
         )
     # Active models in competitions/ file name order, then retired models, most recent first.
     position = {target_key(t): i for i, t in enumerate(targets)}
@@ -182,8 +230,9 @@ def publish_history(
     now: float,
     block: int,
     progress: Mapping[str, tuple[HeadProgress, ...]] | None = None,
+    reports: dict[str, EvaluationReport | None] | None = None,
 ) -> ModelIndex:
-    index, histories = build_history(state, targets, owners, now, block, progress)
+    index, histories = build_history(state, targets, owners, now, block, progress, reports)
     for model_id, history in histories.items():
         data = (history.model_dump_json() + "\n").encode()
         publish_file(state, store, f"dashboard/models/{model_id}.json", data, now)

@@ -979,6 +979,11 @@ class State:
             )
         ]
 
+    def job_result(self, job_id: str) -> str | None:
+        """A job's stored result, with its session's reference measurement merged in."""
+        row = self.connection.execute("SELECT result FROM jobs WHERE id=?", (job_id,)).fetchone()
+        return row[0] if row else None
+
     def revealed_plans(self) -> list[tuple[str, str]]:
         """The prompt plans of sessions that have decided a head (or finished after running
         one), each with its session's seed (what prexon-evaluate --seed takes), oldest first.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from evaluation.datasets.sampling import validate_selection
-from evaluation.metrics import acceptance_summary
+from evaluation.metrics import AcceptanceSummary, acceptance_summary
 from shared.contracts import BenchmarkEvidence, Decision, HardwareEvidence
 from shared.targets import TargetConfig
 
@@ -21,6 +21,18 @@ def hardware_matches(target: TargetConfig, hardware: HardwareEvidence) -> bool:
         and all(v >= target.hardware.min_vram_gb for v in hardware.gpu_memory_gb)
         and (not target.hardware.require_nvlink or "NV" in hardware.topology)
     )
+
+
+def benchmark_summary(
+    target: TargetConfig, result: BenchmarkEvidence, arms: tuple[str, ...]
+) -> AcceptanceSummary:
+    """The comparison a verdict reads: with the prompts' families when the policy checks
+    them, and their source files when it clusters by file."""
+    selection = result.dataset_selection
+    tolerance = target.policy.family_tolerance
+    families = selection.workloads[0].families if selection and tolerance is not None else ()
+    files = selection.workloads[0].files if selection and target.policy.cluster_by_file else ()
+    return acceptance_summary(target, result.measurements, arms, families, files)
 
 
 def score_benchmark(
@@ -49,11 +61,8 @@ def score_benchmark(
     if result.hardware is None or not hardware_matches(target, result.hardware):
         return inconclusive("hardware_or_runtime_mismatch")
     tolerance = target.policy.family_tolerance
-    selection = result.dataset_selection
-    families = selection.workloads[0].families if selection and tolerance is not None else ()
-    files = selection.workloads[0].files if selection and target.policy.cluster_by_file else ()
     try:
-        summary = acceptance_summary(target, result.measurements, arms, families, files)
+        summary = benchmark_summary(target, result, arms)
     except ValueError:
         return inconclusive("missing_measurement")
     won = summary.lower_gain > 1 + target.policy.improvement_margin + 1e-12

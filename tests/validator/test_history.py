@@ -96,6 +96,7 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
     loser, newest, _ = model.submissions
     assert (loser.previous_best, loser.evaluated_at, loser.submitted_at) == (3, 207, 155)
     assert loser.checkpoint_url is None  # only a crowned head is published
+    assert loser.report is None  # its verdict has no confidence bound to report
     # These winners were released to a local directory, which nobody can download from.
     assert newest.checkpoint_url is None
     assert "private" not in model.model_dump_json()
@@ -110,6 +111,55 @@ def test_history_lists_the_queue_and_every_result_without_private_details(tmp_pa
         state.finish_session(session["id"], 301)
     index, _ = build_history(state, (profile,), owners, 302, 20)
     assert not index.models[0].evaluating
+
+
+def test_report_gives_the_numbers_its_verdict_was_decided_on(tmp_path, monkeypatch):
+    from collections import Counter
+
+    import pytest
+
+    from evaluation.datasets.sampling import select_round
+    from evaluation.scoring import score_benchmark
+    from tests.evaluation.test_datasets import conversation_pools
+    from tests.factories import job, steps_result
+    from validator.history import _report
+
+    config = conversation_pools(tmp_path, monkeypatch)
+    t = config.model_copy(
+        update={"policy": config.policy.model_copy(update={"family_tolerance": 0.02})}
+    )
+    plan = select_round(t, tmp_path, "seed")
+    families = plan.workloads[0].families
+    # Over twice as fast on chat and questions, 12.5% slower on the tool prompts.
+    j = job(t)
+    result = steps_result(
+        j, candidate=[8 if f == "agents" else 3 for f in families], public=[7] * len(families)
+    ).model_copy(update={"dataset_selection": plan.evidence()})
+    decision = score_benchmark(t, result, ("candidate", "public"))
+
+    class Stored:
+        def job_result(self, job_id):
+            return result.model_dump_json() if job_id == j.job_id else None
+
+    report = _report(Stored(), j, decision)
+    assert report is not None
+    assert (report.reason, report.lower_gain) == ("family_regression", decision.lower_gain)
+    assert (report.margin, report.confidence, report.family_tolerance) == (
+        t.policy.improvement_margin,
+        t.policy.confidence,
+        0.02,
+    )
+    by_family = {f.family: f for f in report.families}
+    assert {f: r.prompts for f, r in by_family.items()} == Counter(families)
+    tokens = t.workloads[0].output_tokens
+    agents = by_family["agents"]
+    assert (agents.score, agents.reference_score) == (
+        pytest.approx(tokens / 8),
+        pytest.approx(tokens / 7),
+    )
+    assert (agents.gain, by_family["chat"].gain) == (pytest.approx(7 / 8), pytest.approx(7 / 3))
+    # A verdict without a confidence bound has no report.
+    assert _report(Stored(), j, decision.model_copy(update={"lower_gain": None})) is None
 
 
 def test_crowned_head_links_to_its_package_once_it_is_in_public_storage(tmp_path):

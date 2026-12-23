@@ -278,6 +278,32 @@ class QueuedSubmission(FrozenModel):
     heads: tuple[HeadProgress, ...] = ()
 
 
+class FamilyResult(FrozenModel):
+    """How a head did on one family of prompts against the head it had to beat."""
+
+    family: str
+    prompts: int = Field(gt=0)
+    # Tokens per verify step divided by step cost, over the family's prompts.
+    score: Positive
+    reference_score: Positive
+    # Its average gain per prompt there (geometric mean), which the family check reads.
+    gain: Positive
+
+
+class EvaluationReport(FrozenModel):
+    """Why a head won or lost: the numbers its verdict was decided on."""
+
+    reason: str
+    # The lower confidence bound of its gain per prompt over the reference; a win needs
+    # more than 1 + margin.
+    lower_gain: Positive
+    confidence: float
+    margin: float
+    # A win also needs every family's gain above 1 - this; absent before families were checked.
+    family_tolerance: float | None = None
+    families: tuple[FamilyResult, ...] = ()
+
+
 class EvaluatedSubmission(FrozenModel):
     """The public outcome of one evaluation; only a crowned head has a checkpoint."""
 
@@ -303,6 +329,7 @@ class EvaluatedSubmission(FrozenModel):
     # that session is over.
     seed_block: int | None = None
     prompts_url: str | None = None
+    report: EvaluationReport | None = None
 
 
 class ModelSummary(FrozenModel):

@@ -14,7 +14,13 @@ from evaluation.config import DATASET_CACHE
 from evaluation.datasets.sampling import select_round, validate_plan
 from evaluation.lium_api import FAILED_POD_STATUSES, RentalRefused
 from shared.artifacts import ArtifactStore
-from shared.contracts import EvaluationResult, HeadProgress, JobProgress, Qualification
+from shared.contracts import (
+    EvaluationReport,
+    EvaluationResult,
+    HeadProgress,
+    JobProgress,
+    Qualification,
+)
 from shared.datasets import RoundContext, RoundPlan
 from shared.targets import TargetConfig
 from shared.uploads import UploadPolicy, UploadTarget
@@ -79,6 +85,7 @@ class Controller:
         self.snapshot = ChainSnapshot(block=0, commitments=())
         # Each running head's progress by submission, as its worker last reported it.
         self.progress: dict[str, tuple[HeadProgress, ...]] = {}
+        self.reports: dict[str, EvaluationReport | None] = {}
         # By session: the running job, how many of its heads were done, and since when.
         self.head_clocks: dict[str, tuple[str, int, float]] = {}
         if targets:
@@ -238,7 +245,7 @@ class Controller:
             try:
                 publish_snapshot(*public, weights, now, self.snapshot.block)
                 publish_prompts(self.state, self.store, self.public_store, now)
-                publish_history(*public, now, self.snapshot.block, self.progress)
+                publish_history(*public, now, self.snapshot.block, self.progress, self.reports)
                 # Only decisions already in the private backup may appear in the public ledger.
                 if backed_up:
                     publish_ledger(self.state, self.public_store, self.targets, now)

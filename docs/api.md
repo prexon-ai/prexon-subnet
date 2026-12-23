@@ -36,7 +36,11 @@ layouts), `previous_best` (the reference's score it had to beat: the winner's, o
 public reference's before the first win), its current `share` of emissions, a
 `checkpoint_url` if it won, the `seed_block` whose hash chose its session's prompts, and a
 `prompts_url` from that session's first verdict (its heads are fixed when it starts, so
-the prompts can be shown while it runs). A retired model keeps its history but has no
+the prompts can be shown while it runs), and a `report` of the numbers its verdict was
+decided on: the `reason`, the `lower_gain` per prompt against the `margin` at its
+`confidence`, the `family_tolerance`, and per family its `prompts`, `score`,
+`reference_score` and `gain` per prompt (no families before they were checked; no report
+for verdicts from before confidence bounds). A retired model keeps its history but has no
 queue and earns nothing. The history also carries the competition's `step_costs` table
 (see [step cost](scoring.md#step-cost)).
 

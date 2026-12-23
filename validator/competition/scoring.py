@@ -7,6 +7,12 @@ from evaluation.scoring import score_benchmark
 from shared.contracts import Decision, EvaluationJob, EvaluationResult
 
 
+def reference_arm(job: EvaluationJob) -> str:
+    """The head a job's candidate must beat. The public head is the first winner (it earns
+    nothing): once a miner's head has won, that head alone is the bar."""
+    return "public" if job.incumbent_artifact is None else "incumbent"
+
+
 def score_evidence(job: EvaluationJob, result: EvaluationResult) -> Decision:
     def inconclusive(reason: str) -> Decision:
         return Decision(outcome="inconclusive", reason=reason)
@@ -44,7 +50,4 @@ def score_evidence(job: EvaluationJob, result: EvaluationResult) -> Decision:
             or selection.seed != seed_digest(target, context.seed(target.identity))
         ):
             return inconclusive("dataset_selection_mismatch")
-    # The public head is the first winner (it earns nothing): once a miner's head has won,
-    # that head alone is the bar.
-    reference = "public" if job.incumbent_artifact is None else "incumbent"
-    return score_benchmark(target, result, ("candidate", reference))
+    return score_benchmark(target, result, ("candidate", reference_arm(job)))
