@@ -9,7 +9,7 @@
 | `validator/` | Owner: CPU server. Others: any CPU machine | Full mode decides winners; light mode re-scores them and sets weights |
 | `api/` | Owner's server | Signs upload URLs for miners |
 | `shared/` | Everywhere | Competition files, package checks, storage and chain helpers |
-| Worker image | Rented Lium GPUs | SGLang plus Prexon's evaluation code |
+| Worker image | Rented Lium or Vast.ai GPUs | SGLang plus Prexon's evaluation code |
 
 ## Submission flow
 
@@ -40,7 +40,7 @@ validator ──weights──▶ chain ◀──weights── light validators (
 | --- | --- | --- |
 | Uploads bucket (private) | Miners' unchecked uploads, one key per hotkey | Write: API-issued URLs. Read: validator |
 | Private bucket | Checked packages, qualification records, jobs, results, state backups | Validator; workers get scoped URLs |
-| Public bucket | Winning packages, the ledger and the dashboard's data | Anyone |
+| Public bucket | Winning packages, the ledger, session prompt origins, used hotkeys and the dashboard's data | Anyone |
 | Validator database (SQLite) | Submissions, sessions, jobs, awards | The validator process |
 | API database (SQLite) | Upload nonces and quotas | The API |
 
@@ -52,7 +52,8 @@ validator ──weights──▶ chain ◀──weights── light validators (
 - **Uploads** are bound to the hotkey that requested them: a digest committed by another
   hotkey can't claim them. The competition in the signed upload must match the package.
 - **Public data** is read from the public bucket, never from the validator's machine.
-- **Private:** losing checkpoints, loss reasons and detailed losing measurements.
+- **Private:** losing checkpoints, and rejected submissions with their reasons. Every
+  decided evaluation's measurements and verdict are public in the ledger.
 
 ## Reliability
 

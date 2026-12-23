@@ -1,5 +1,5 @@
 """Fixed SSH protocol for development evaluation in a rented pod. It never receives the
-host's provider or wallet keys; at most a Hugging Face token for downloading the target."""
+host's provider or wallet keys, only the Hugging Face token every download uses."""
 
 from __future__ import annotations
 

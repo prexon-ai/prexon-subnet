@@ -12,8 +12,8 @@ uv build
 ```
 
 The default tests run on CPU. They use real package archives, signatures, local storage,
-SQLite, API routes and prompt plans. The chain, Lium, Hugging Face and the GPU engine are
-replaced with fakes at their boundaries. CI runs the same checks.
+SQLite, API routes and prompt plans. The chain, Lium, Vast.ai, Hugging Face and the GPU engine
+are replaced with fakes at their boundaries. CI runs the same checks.
 
 Tests mirror the source folders under `tests/`. `tests/integration/` covers flows across
 roles, `tests/factories.py` builds inputs and `tests/conftest.py` has the simulated GPU
@@ -37,7 +37,7 @@ PREXON_NETWORK_TESTS=1 uv run pytest -m network
 ```
 
 The GPU test runs a prepared worker job on a GPU machine. The network test reads Lium's
-offers; it rents nothing and writes nothing to the chain.
+advertised API features; it rents nothing and writes nothing to the chain.
 
 For a real run, use [`prexon-evaluate`](evaluation.md) with `--size smoke` to check that
 a head loads and serves, or `--size light` for a cheaper measurement.
@@ -51,7 +51,10 @@ Passing tests don't qualify a model. On the competition's real hardware:
 3. Measure the run-to-run spread of acceptance length, memory and startup time, and
    check the workload size, confidence and margin against them.
 4. Check the live services: Hippius uploads and permissions, chain commitments and
-   weights, Lium startup, recovery and cleanup. Keep spending limits on.
+   weights, and startup, recovery and cleanup on the provider in `GPU_PROVIDER`. Keep
+   spending limits on.
+5. If the competition prices head layouts, measure its step cost table on that hardware
+   and freeze it in `step_costs` (see [step cost](scoring.md#step-cost)).
 
 Then write the qualification record as in the
 [validator guide](validator.md#qualify-a-competition).

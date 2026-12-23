@@ -1,7 +1,8 @@
 """Settings for GPU evaluations: prexon-evaluate and the validator's rentals.
 
 The Evaluation section of `.env` (see `.env.example`) supplies the Lium and Vast.ai
-accounts and the SSH key; validators and miners both fill it in.
+keys, the Hugging Face token and the SSH key; miners and the owner's validator fill it in
+(light validators don't need it).
 """
 
 import os
@@ -15,7 +16,8 @@ _env = {**dotenv_values(ROOT / ".env"), **os.environ}
 # .env: Evaluation section --------------------------------------------------------------
 LIUM_API_KEY = _env.get("LIUM_API_KEY") or ""
 LIUM_TEMPLATE_ID = _env.get("LIUM_TEMPLATE_ID") or ""
-# Where the validator rents GPUs: "lium" or "vast" (Vast.ai). prexon-evaluate uses Lium.
+# Vast.ai key, for a validator with GPU_PROVIDER=vast (validator/config.py).
+# prexon-evaluate rents on Lium.
 VAST_API_KEY = _env.get("VAST_API_KEY") or ""
 # Hugging Face token for every download (targets, datasets, tokenizers); read access is enough.
 HF_TOKEN = _env.get("HF_TOKEN") or ""

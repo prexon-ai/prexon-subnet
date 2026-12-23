@@ -7,9 +7,9 @@ Large models write one token at a time. Speculative decoding speeds them up: a s
 of them in one step. With greedy decoding the target keeps only the tokens it would have
 chosen itself, so the output is the same, just faster.
 
-On Prexon, **miners** train draft heads for a target model. **Validators** rent GPUs,
-measure how many of each head's guesses the target accepts on real prompts, and reward
-the heads that beat the current best.
+On Prexon, **miners** train draft heads for a target model. The subnet owner's validator
+rents GPUs and measures how many of each head's guesses the target accepts on real
+prompts, and every validator rewards the heads that beat the current best.
 
 ## 🏁 Current competition
 
@@ -32,9 +32,9 @@ reference. Each competition is a file in [`competitions/`](competitions/), and
    the first win) serve the same 2,000 prompts, drawn fresh each session from real chats,
    instructions, documents, code, maths and agent traces, and the validator counts how
    many verify steps the target needs for each prompt.
-4. **Win.** A head wins if it needs more than 1% fewer steps per prompt than the
-   current winner, with 95% confidence, and is no more than 2% slower on any family of
-   prompts. Fewer steps for the same output is faster serving.
+4. **Win.** A head's steps are priced by its layout's [step cost](docs/scoring.md#step-cost).
+   It wins if it serves each prompt more than 1% faster than the current winner, with 95%
+   confidence, and is no more than 2% slower on any family of prompts.
 5. **Earn.** Each competition has a share of the subnet's emissions (Qwen4: 30%). Its
    three latest winners get 50%, 35% and 15% of that share, newest first. A place with no
    winner is burned, and so is whatever no competition claims.
@@ -48,11 +48,11 @@ machine for training.
 
 ```bash
 git clone https://github.com/prexon-ai/prexon-subnet && cd prexon-subnet
-uv sync --frozen --extra miner
+uv sync --frozen --extra miner --extra datasets
 ```
 
 1. **Train** a DFlash2 head with a [SpecForge](https://github.com/sgl-project/SpecForge)
-   recipe:
+   recipe. It downloads the target with `HF_TOKEN` from `.env` or the environment:
 
    ```bash
    uv run prexon-miner train --competition RadixArk/Qwen4-35B-A3B-NVFP4 \

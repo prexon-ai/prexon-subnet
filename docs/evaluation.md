@@ -6,7 +6,7 @@ Its results are for development: they don't submit anything or affect emissions.
 ## Quick start
 
 ```bash
-uv sync --frozen --extra datasets
+uv sync --frozen --extra miner --extra datasets
 cp .env.example .env   # fill in the Evaluation section, see below
 uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/head \
   --mode full --incumbent-head /path/winner-head
@@ -20,7 +20,7 @@ prompts all come from there, so you measure on the validator's benchmark.
 | Mode | Measures | Reports |
 | --- | --- | --- |
 | `head` (default) | Your head only | Acceptance length, plus throughput, latency and acceptance rate |
-| `full` | Your head and one reference: `--incumbent-head` (the winner) or `--public-head` | Both acceptance lengths, the lower bound of your gain per prompt, and the validator's verdict: whether it clears the 1% margin |
+| `full` | Your head and one reference: `--incumbent-head` (the winner) or `--public-head` | Both acceptance lengths, the lower bound of your gain per prompt (after each head's step cost), and the validator's verdict: more than 1% better overall, and no family of prompts more than 2% worse |
 
 Each head serves the workload once in its own engine, as on the validator.
 
@@ -61,9 +61,9 @@ uv run prexon-evaluate --competition RadixArk/Qwen4-35B-A3B-NVFP4 --head /path/h
 
 It draws the prompts again with the session's `seed` (from the file) and checks that they
 are the session's plan, so your result compares with the session's. Passing that seed as
-`--seed` draws the same prompts without the check. Both work while the competition's
-settings are the ones the session ran under; after a change to them, the command says the
-session ran a different benchmark.
+`--seed` draws the same prompts without the check. After a change to the competition's
+settings, `--prompts` stops and says the session ran a different benchmark; `--seed` has
+no such check and draws other prompts.
 
 ## Run size
 
@@ -135,7 +135,9 @@ SGLang build installed. If SGLang is installed system-wide, create the venv with
 
 Reports go to `runtime/evaluations/<mode>/` as JSON, next to the pod's logs. The command
 prints the report path and the main numbers. Acceptance length is output tokens per
-verify step, including the target's own token.
+verify step, including the target's own token. A head's score is its acceptance length
+divided by its [step cost](scoring.md#step-cost); each measurement in the report carries
+its head's `step_cost`.
 
 | Exit code | Meaning |
 | --- | --- |

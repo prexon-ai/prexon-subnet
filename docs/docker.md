@@ -54,7 +54,7 @@ Create three separate buckets on [Hippius](https://console.hippius.com):
 | --- | --- | --- |
 | `prexon-uploads` | Private | Miners' unchecked uploads |
 | `prexon-private` | Private | Checked packages, qualification records, jobs, results, backups |
-| `prexon-public` | Public read | Winners, the ledger and the dashboard's data |
+| `prexon-public` | Public read | Winners, the ledger, session prompt origins, used hotkeys and the dashboard's data |
 
 Their names are set in `validator/config.py`. One S3 key in `.env` must cover all three:
 
@@ -72,8 +72,8 @@ The website reads the dashboard from `PREXON_DATA_URL=https://s3.hippius.com/pre
 
 ## GPU worker image
 
-The worker image is the qualified SGLang image plus Prexon's evaluation code. Lium pods
-run it, and `competitions/shared.json` pins it by digest.
+The worker image is the qualified SGLang image plus Prexon's evaluation code. Rented GPUs
+(Lium or Vast.ai) run it, and `competitions/shared.json` pins it by digest.
 
 **Full build**, for a new SGLang version:
 
@@ -100,8 +100,9 @@ image, copy in `shared/`, `evaluation/` and `validator/`, and run
 After either build:
 
 1. Put the pushed digest in `competitions/shared.json` (`worker_image`).
-2. Point the Lium template at the same image, tag and digest. The template must inject
-   the SSH key, start SSH, and keep the container running (`sleep infinity`).
+2. For Lium rentals (`GPU_PROVIDER=lium`, and `prexon-evaluate`), point the Lium template
+   at the same image, tag and digest. The template must inject the SSH key, start SSH, and
+   keep the container running (`sleep infinity`). Vast.ai runs the pinned image directly.
 3. Changing the image changes every competition's benchmark, so each needs a new
    qualification record.
 

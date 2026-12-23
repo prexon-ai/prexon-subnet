@@ -1,4 +1,5 @@
-"""Public history of every model: its queue and each evaluated submission."""
+"""Public history of every model: its queue, each evaluated submission and its step cost
+table."""
 
 from __future__ import annotations
 

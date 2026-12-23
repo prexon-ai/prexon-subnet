@@ -1,6 +1,6 @@
 # Datasets
 
-Every GPU session draws new prompts at random from twelve large, pinned public datasets:
+Every GPU session draws new prompts at random from twelve pools of large, pinned public datasets:
 real conversations people had with chatbots, documents under requests people really made,
 instruction sets, maths questions and agent and tool-calling sessions. There is no prompt
 bank to learn: a session builds 2,000 prompts from a few files picked out of hundreds, and
@@ -99,7 +99,8 @@ prompt by prompt, and family by family (see [scoring](scoring.md#score)).
 2. It records the latest finalized block as the cutoff, then waits until the next block
    is finalized.
 3. That block's hash, the subnet and the competition's profile form the seed.
-4. The seed picks the files (one to four of each dataset), the order their rows are read
+4. The seed picks the files (three or four of each dataset, and up to four spares used
+   only if those run short), the order their rows are read
    in, and each row's request, cut and reasoning effort. The validator downloads the
    files (about 8 GB), tokenizes rows until every share is full, deletes the files, and
    saves the result as the session's plan before any GPU is rented. This takes a few
@@ -109,8 +110,9 @@ Nobody can know the prompts before the submissions are frozen, and anyone can re
 the seed from the chain. Only the selected prompts' token IDs go to the GPU.
 
 `prexon-evaluate` uses `--seed` (default `42`) instead of a chain block, and draws the
-same way (`uv sync --frozen --extra datasets`). With a finished session's seed, or its
-prompts link (`--prompts`), it draws that session's prompts again.
+same way (`uv sync --frozen --extra miner --extra datasets`). With a finished session's
+seed, or its prompts link (`--prompts`), it draws that session's prompts again, as long as
+the competition's benchmark hasn't changed since.
 
 ## After a session's first verdict
 

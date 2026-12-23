@@ -11,11 +11,11 @@ All files are under `https://s3.hippius.com/prexon-public/`:
 | --- | --- |
 | `dashboard/snapshot.json` | Competitions, current winners and their shares, emissions, winners' reports, released packages |
 | `dashboard/index.json` | Every model the subnet has run, active first, with a summary |
-| `dashboard/models/{id}.json` | One model's queue and every evaluated submission |
+| `dashboard/models/{id}.json` | One model's queue and every evaluated submission (`{id}` is the model's `id` in `index.json`) |
 | `winners/{sha256}.tar.gz` | Winning packages |
 | `ledger/{model_id}/index.json` | One model's decided evaluations, in decision order |
 | `ledger/{model_id}/{job_id}.json` | One decided evaluation: the job, every measurement and the decision |
-| `prompts/{sha256}.json` | A session's prompts and seed, from its first verdict (see [Datasets](datasets.md#after-a-sessions-first-verdict)) |
+| `prompts/{sha256}.json` | Where a session's prompts came from (not their text) and its seed, from its first verdict (see [Datasets](datasets.md#after-a-sessions-first-verdict)) |
 | `used-hotkeys.json` | Hotkeys that have used their one upload |
 
 A file is uploaded when its contents change. `snapshot.json` and `index.json` also carry
@@ -31,22 +31,25 @@ first, and the `submissions`, newest first. An active model's history also says 
 next session opens: once `session_queue_depth` heads are queued, or once the oldest has
 waited `session_wait_seconds`. Each submission has its miner (hotkey and
 UID), submission time, `crowned`, `speedup` (its score: acceptance length, the output
-tokens per verify step), `previous_best` (the reference's score it had to beat: the winner's, or the
+tokens per verify step, divided by its step cost), `step_cost` (when the competition prices
+layouts), `previous_best` (the reference's score it had to beat: the winner's, or the
 public reference's before the first win), its current `share` of emissions, a
 `checkpoint_url` if it won, the `seed_block` whose hash chose its session's prompts, and a
 `prompts_url` from that session's first verdict (its heads are fixed when it starts, so
 the prompts can be shown while it runs). A retired model keeps its history but has no
-queue and earns nothing.
+queue and earns nothing. The history also carries the competition's `step_costs` table
+(see [step cost](scoring.md#step-cost)).
 
-**Private:** checkpoints of pending and losing heads, rejected submissions, similarity
-evidence and loss reasons. Winners' downloads stay available after they leave the reward
+**Private:** checkpoints of pending and losing heads, rejected submissions and similarity
+evidence. Winners' downloads stay available after they leave the reward
 split.
 
 ## Upload API
 
 Base URL: **`https://api.prexonai.com/v1`**. Its one endpoint, `POST /uploads`, checks a
 miner's signed request and returns a short-lived URL to upload one package to private
-storage. Interactive docs are at `/docs`; `GET /health` checks that it is up.
+storage. Interactive docs are at `https://api.prexonai.com/docs`; `GET https://api.prexonai.com/health`
+checks that it is up.
 
 `prexon-miner submit` does all of this for you. The details below are for other clients.
 
@@ -59,6 +62,7 @@ storage. Interactive docs are at `/docs`; `GET /health` checks that it is up.
 | `hotkey` | Registered SS58 address |
 | `network`, `netuid` | `finney`, 137 |
 | `competition_id` | The competition's model ID |
+| `revision` | The target revision the package was built for (the competition's current one) |
 | `artifact`, `size` | The package's SHA-256 and byte size |
 | `timestamp` | Unix seconds; must be within 60 seconds |
 | `nonce` | 16 random bytes as 32 lowercase hex characters |
@@ -85,7 +89,7 @@ the validator reads it after finding the chain commitment.
 | --- | --- |
 | 400 | Malformed request |
 | 401 | Bad signature, or timestamp too old or in the future |
-| 403 | Wrong subnet, unregistered hotkey, closed competition, or the hotkey's upload is used |
+| 403 | Wrong subnet, unregistered hotkey, closed competition, a package for another revision, or the hotkey's upload is used |
 | 409 | Nonce already used |
 | 413 | Package too large |
 | 429 | Hourly limit reached; see `Retry-After` |

@@ -1,9 +1,10 @@
 """Settings for the validator and the upload API.
 
 Edit the values below, then restart both. The Validator section of `.env` (see
-`.env.example`) supplies the network, netuid, wallet and S3 keys; GPU rentals use
-`evaluation/config.py`; the competitions are in `competitions/`. Tests check the
-committed values.
+`.env.example`) supplies the network, netuid, wallet, S3 keys and session schedule;
+GPU_PROVIDER and the session limits are below; provider keys, the Hugging Face token and
+the SSH key come from `evaluation/config.py`; the competitions are in `competitions/`.
+Tests check the committed values.
 """
 
 import os

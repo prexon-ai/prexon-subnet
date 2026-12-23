@@ -7,7 +7,7 @@ submits it. A head is a `config.json` plus safetensors weights.
 
 ```bash
 git clone https://github.com/prexon-ai/prexon-subnet && cd prexon-subnet
-uv sync --frozen --extra miner
+uv sync --frozen --extra miner --extra datasets
 uv run prexon-miner competitions
 ```
 
@@ -127,7 +127,8 @@ uv run python -c "from shared.chain import commit_artifact, wallet; commit_artif
 | `--wallet-path` | `~/.bittensor/wallets` |
 | `--api-url` | `https://api.prexonai.com/v1` |
 
-Miner commands take every setting as a flag and read no `.env`. Miners need no storage
+`package` and `submit` take every setting as a flag and read no `.env`; `train` needs
+`HF_TOKEN` (in `.env` or the environment) to download the target. Miners need no storage
 keys. Keep your clock synchronized: a signed request is valid for 60 seconds. See the
 [upload API](api.md#upload-api) for error responses.
 
@@ -139,6 +140,6 @@ the oldest has waited long enough; the dashboard shows when the next one opens. 
 arrive during a session wait for the next. That is when evaluation starts, not when it ends.
 
 The [dashboard](https://dashboard.prexonai.com) lists every queued and evaluated head
-with its hotkey, UID and submission time, then its result and acceptance length. Your checkpoint
+with its hotkey, UID and submission time, then its result, tokens per step and step cost. Your checkpoint
 and detailed measurements stay private unless your head wins, when the package is
-published. Reasons for losses are not published.
+published.

@@ -1,1 +1,1 @@
-"""Pinned public prompt preparation and deterministic evaluation sampling."""
+"""Seeded per-session prompt draws from pinned Hugging Face dataset pools."""

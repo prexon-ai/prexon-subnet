@@ -66,7 +66,7 @@ def list_files(pool: DatasetPool, cache: Path) -> list[str]:
 
 
 def fetch(pool: DatasetPool, file: str, directory: Path) -> Path:
-    # shortcut: downloads whole files (about 3.5 GB a round); read only the drawn row groups
+    # shortcut: downloads whole files (several GB a round); read only the drawn row groups
     # over HTTP ranges if download time or disk space ever becomes the limit.
     from huggingface_hub import hf_hub_download
 
