@@ -20,7 +20,8 @@ All files are under `https://s3.hippius.com/prexon-public/`:
 
 A file is uploaded when its contents change. `snapshot.json` and `index.json` also carry
 `updated_at` (Unix seconds) and `finalized_block`, and are refreshed at least every five
-minutes. A copy older than 15 minutes means the validator has stopped.
+minutes. They are written together, with the same `updated_at` and `finalized_block`, after any
+model files that changed. A copy older than 15 minutes means the validator has stopped.
 
 A `competition_id` is the target model ID, for example `RadixArk/Qwen4-35B-A3B-NVFP4`.
 It stays the same when the benchmark changes; evaluations also record the `revision`

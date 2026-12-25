@@ -9,7 +9,7 @@ from tests.validator.test_publication import add_next_winner, winning_state
 from validator.config import EARLY_QUEUE_DEPTH, SCHEDULE_SECONDS
 from validator.dashboard import publish_snapshot
 from validator.history import build_history, model_slug, publish_history
-from validator.public_files import REFRESH_SECONDS
+from validator.public_files import REFRESH_SECONDS, DashboardGroup
 from validator.publication import publish_winners
 from validator.similarity import fingerprint
 
@@ -295,3 +295,44 @@ def test_failed_upload_is_retried(tmp_path):
     assert len(attempts) == 2
     publish_history(state, Unavailable(public.root), (profile,), owners, 330, 21)
     assert len(attempts) == 4  # still owed, so tried again
+
+
+def test_snapshot_and_list_are_uploaded_together_with_one_clock(tmp_path):
+    state, private, public, profile, owners = competition(tmp_path)
+    store = Recording(public.root)
+    snapshot, index = "dashboard/snapshot.json", "dashboard/index.json"
+
+    def publish(now, block, owners=owners):
+        group = DashboardGroup()
+        publish_snapshot(state, store, (profile,), owners, {1: 1.0}, now, block, write=group.stage)
+        publish_history(state, store, (profile,), owners, now, block, write=group.stage)
+        store.uploaded.clear()
+        group.flush(state, store, now, block)
+        return store.uploaded
+
+    model_file = next(k for k in publish(300, 20) if k.startswith("dashboard/models/"))
+    assert store.uploaded == [model_file, snapshot, index]
+    clocks = [json.loads(store.read_bytes(k)) for k in (snapshot, index)]
+    assert {(c["updated_at"], c["finalized_block"]) for c in clocks} == {(300, 20)}
+    assert publish(330, 21) == []  # only the clock moved
+    assert publish(300 + REFRESH_SECONDS, 30) == [snapshot, index]
+
+    # A failed upload leaves the pair unfinished, so the next tick writes both again.
+    class Flaky(Recording):
+        def write_bytes(self, key, data, **options):
+            if key == index:
+                raise OSError("public storage unavailable")
+            super().write_bytes(key, data, **options)
+
+    add_submission(state, private, profile, tmp_path, hotkey="late", uid=6, block=15, now=700)
+    late = {**owners, 6: "late"}
+    store = Flaky(public.root)
+    assert publish(700, 40, late) == [model_file, snapshot]
+    store = Recording(public.root)
+    assert publish(730, 41, late) == [snapshot, index]
+    assert json.loads(store.read_bytes(index))["finalized_block"] == 41
+    # A tick reading an older block than the pair on show changes nothing, even with news.
+    add_submission(state, private, profile, tmp_path, hotkey="later", uid=7, block=16, now=760)
+    later = {**late, 7: "later"}
+    assert publish(760, 39, later) == []
+    assert publish(790, 42, later) == [model_file, snapshot, index]
