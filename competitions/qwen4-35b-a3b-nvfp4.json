@@ -49,7 +49,7 @@
     "artifact": "38e6dc87008745208744eee9d4f6cd009191f86e883f2affe68f0a0e195ac680",
     "method": "dflash2"
   },
-  "qualification_artifact": "86e1fc707f35c5fe148419b9c7ceb8399191b5c8dfb46a018568406ac579c7c7",
+  "qualification_artifact": "06fdd80f2e1ebdf1ddc1b7ad3552d3797147abf9fec93e4ad0429b58dd7375d0",
   "step_costs": {
     "version": "2026-12-22",
     "levels": [1, 2, 4, 8, 16, 24],
