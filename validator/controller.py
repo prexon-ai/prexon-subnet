@@ -48,6 +48,7 @@ from validator.config import (
 from validator.dashboard import publish_snapshot
 from validator.history import publish_history
 from validator.ledger import publish_ledger, publish_prompts
+from validator.public_files import DashboardGroup
 from validator.publication import publish_winners
 from validator.state import State
 from validator.submissions import admit_commitment
@@ -243,9 +244,16 @@ class Controller:
         if scan_ok or not self.targets:
             public = (self.state, self.public_store, self.targets, owners)
             try:
-                publish_snapshot(*public, weights, now, self.snapshot.block)
+                group = DashboardGroup()
+                block = self.snapshot.block
+                publish_snapshot(*public, weights, now, block, write=group.stage)
                 publish_prompts(self.state, self.store, self.public_store, now)
-                publish_history(*public, now, self.snapshot.block, self.progress, self.reports)
+                publish_history(*public, now, block, self.progress, self.reports, write=group.stage)
+                try:
+                    group.flush(self.state, self.public_store, now, block)
+                except Exception as exc:
+                    # A dashboard metadata failure must not defer an already backed-up ledger.
+                    log.error("dashboard_group_retry error=%s", type(exc).__name__)
                 # Only decisions already in the private backup may appear in the public ledger.
                 if backed_up:
                     publish_ledger(self.state, self.public_store, self.targets, now)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from shared.artifacts import ArtifactStore
 from shared.contracts import (
@@ -31,6 +31,8 @@ def publish_snapshot(
     weights: dict[int, float],
     now: float,
     block: int,
+    *,
+    write: Callable[..., None] = publish_file,
 ) -> DashboardSnapshot:
     awards_by_id = {a.submission_id: a for a in state.awards()}
     releases = {
@@ -127,5 +129,5 @@ def publish_snapshot(
         emissions=tuple(Emission(uid=uid, share=share) for uid, share in sorted(weights.items())),
     )
     data = (snapshot.model_dump_json() + "\n").encode()
-    publish_file(state, store, "dashboard/snapshot.json", data, now, timed=True)
+    write(state, store, "dashboard/snapshot.json", data, now, timed=True)
     return snapshot

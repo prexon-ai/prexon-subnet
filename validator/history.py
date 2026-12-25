@@ -4,7 +4,7 @@ table."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from evaluation.scoring import benchmark_summary
@@ -231,11 +231,13 @@ def publish_history(
     block: int,
     progress: Mapping[str, tuple[HeadProgress, ...]] | None = None,
     reports: dict[str, EvaluationReport | None] | None = None,
+    *,
+    write: Callable[..., None] = publish_file,
 ) -> ModelIndex:
     index, histories = build_history(state, targets, owners, now, block, progress, reports)
     for model_id, history in histories.items():
         data = (history.model_dump_json() + "\n").encode()
-        publish_file(state, store, f"dashboard/models/{model_id}.json", data, now)
+        write(state, store, f"dashboard/models/{model_id}.json", data, now)
     data = (index.model_dump_json() + "\n").encode()
-    publish_file(state, store, "dashboard/index.json", data, now, timed=True)
+    write(state, store, "dashboard/index.json", data, now, timed=True)
     return index
