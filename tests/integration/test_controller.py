@@ -447,6 +447,19 @@ def test_a_head_out_of_time_replaces_the_gpu_and_never_rents_that_machine_again(
     assert len(provider.rents) == 2 and provider.avoided[-1] == [7]
 
 
+def test_slow_downloads_run_into_the_job_deadline_not_a_head_hour(tmp_path):
+    controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
+    provider.status = lambda _: {"status": "RUNNING", "spend_to_date": 0, "machine_id": 7}
+    controller.tick(21600)
+    job = provider.jobs[0]
+    controller.tick(21630)
+    controller.tick(21630 + 3700)  # an hour on, the pod still downloads: no head has started
+    assert not provider.deleted
+    controller.tick(job.deadline)
+    assert provider.deleted == ["pod-" + job.session_id]
+    assert state.submissions()[0]["status"] == "ready"
+
+
 def test_a_machine_that_fails_during_a_session_is_never_rented_again(tmp_path):
     controller, state, store, chain, provider, t = setup_pipeline(tmp_path)
     provider.status = lambda _: {"status": "RUNNING", "spend_to_date": 0, "machine_id": 9}

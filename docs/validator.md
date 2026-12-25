@@ -198,7 +198,8 @@ A session's first evaluation measures two heads, first the current winner (or th
 reference before the first win), then the new one: about 35 minutes on a healthy RTX PRO 6000,
 and at most `max_job_seconds` (2 h 20 min). Later evaluations reuse that reference
 measurement and measure only the new head, about 15 minutes. Each head has an hour (`HEAD_SECONDS`), counted from the
-end of the one before. A head still running then means the GPU is too slow: the validator
+end of the one before; the first one's starts once the pod has downloaded everything and
+reports it, so slow storage only runs into the job's deadline. A head still running then means the GPU is too slow: the validator
 counts a failed attempt, ends the session and deletes the pod; the next session rents
 another machine (never that one again on Vast.ai) and retries the head first.
 

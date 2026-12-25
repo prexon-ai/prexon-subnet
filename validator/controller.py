@@ -432,11 +432,13 @@ class Controller:
             except Exception:
                 pass  # None yet, or unreadable: the dashboard just shows no per-head progress.
             heads = self.progress.get(job.commitment.identity, ())
-            done = sum(head.status == "done" for head in heads)
+            # Downloads come before the pod's first report and have only the job's deadline:
+            # slow storage is no sign of a slow GPU.
+            step = bool(heads) + sum(head.status == "done" for head in heads)
             clock = self.head_clocks.get(session["id"])
-            if clock is None or clock[0] != job.job_id or done > clock[1]:
-                clock = self.head_clocks[session["id"]] = (job.job_id, done, now)
-            if now >= min(job.deadline, clock[2] + HEAD_SECONDS):
+            if clock is None or clock[0] != job.job_id or step > clock[1]:
+                clock = self.head_clocks[session["id"]] = (job.job_id, step, now)
+            if now >= (min(job.deadline, clock[2] + HEAD_SECONDS) if heads else job.deadline):
                 # Out of time without a result: one failed attempt, and a GPU too slow to keep.
                 outcome = self.state.timeout_job(job, max_attempts=MAX_EVALUATION_ATTEMPTS)
                 if outcome == "stalled":

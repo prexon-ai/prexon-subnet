@@ -47,9 +47,9 @@ SESSION_MAX_COST = 100
 # Where the validator rents GPUs: lium or vast (Vast.ai).
 GPU_PROVIDER = _env.get("GPU_PROVIDER") or "lium"
 # Each head of an acceptance job gets this long, counted from the end of the one before (the
-# first from the job's start; a head with almost no accepted tokens takes ~50 min on a healthy
-# GPU). A head still running then means the GPU is too slow: the session ends and the next one
-# rents another machine, on Vast.ai never that one again.
+# first from the pod's first report, after the downloads; a head with almost no accepted tokens
+# takes ~50 min on a healthy GPU). A head still running then means the GPU is too slow: the
+# session ends and the next one rents another machine, on Vast.ai never that one again.
 HEAD_SECONDS = 3600
 # After a session without a verdict, wait before renting again (doubles per failed
 # rental, up to one hour).
