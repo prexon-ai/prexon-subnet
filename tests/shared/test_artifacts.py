@@ -220,6 +220,70 @@ def test_private_download_capabilities_do_not_leak_to_logs_or_errors(
     client.close()
 
 
+class _Dropping(httpx.SyncByteStream):
+    """A body that breaks off after its first bytes, as a stalled connection does."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def __iter__(self):
+        yield self.data
+        raise httpx.ReadTimeout("stalled")
+
+
+def _serve(monkeypatch, responses):
+    """Answer downloads with these responses in turn; return each request's Range header."""
+    ranges = []
+
+    def respond(request):
+        ranges.append(request.headers.get("Range"))
+        return next(responses)
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr("shared.artifacts.store.httpx.stream", client.stream)
+    monkeypatch.setattr("shared.artifacts.store.time.sleep", lambda _: None)
+    return ranges
+
+
+PRIVATE_URL = "https://s3.hippius.com/private/head?X-Amz-Signature=private-capability"
+# Downloads are written in whole chunks of 1 MiB, so only those survive a drop.
+CHUNK = b"h" * 1024**2
+
+
+def test_a_dropped_download_resumes_where_it_stopped(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="shared.artifacts.store")
+    responses = iter(
+        [httpx.Response(200, stream=_Dropping(CHUNK)), httpx.Response(206, content=b"ead")]
+    )
+    ranges = _serve(monkeypatch, responses)
+    download_url(PRIVATE_URL, tmp_path / "head", 2 * 1024**2)
+    assert (tmp_path / "head").read_bytes() == CHUNK + b"ead"
+    assert ranges == [None, f"bytes={len(CHUNK)}-"]
+    # The log says which object failed and why, and never the URL's capability.
+    failure = f"object=s3.hippius.com/private/head attempt=1/4 received={len(CHUNK)}"
+    assert f"{failure} error=ReadTimeout" in caplog.text
+    assert "private-capability" not in caplog.text
+
+
+def test_a_server_that_ignores_the_range_sends_the_whole_file_again(tmp_path, monkeypatch):
+    responses = iter(
+        [httpx.Response(200, stream=_Dropping(CHUNK)), httpx.Response(200, content=CHUNK + b"ead")]
+    )
+    _serve(monkeypatch, responses)
+    download_url(PRIVATE_URL, tmp_path / "head", 2 * 1024**2)
+    assert (tmp_path / "head").read_bytes() == CHUNK + b"ead"
+
+
+@pytest.mark.parametrize(("status", "tries"), [(403, 1), (404, 1), (429, 4), (503, 4)])
+def test_only_a_failure_that_may_pass_is_retried(tmp_path, monkeypatch, caplog, status, tries):
+    caplog.set_level(logging.WARNING, logger="shared.artifacts.store")
+    ranges = _serve(monkeypatch, iter([httpx.Response(status)] * 4))
+    with pytest.raises(RuntimeError, match="download failed"):
+        download_url(PRIVATE_URL, tmp_path / "head", 1024)
+    assert len(ranges) == tries
+    assert f"error={status}" in caplog.text
+
+
 def test_storage_does_not_take_credentials_from_aws_environment(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "unrelated-aws-account")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import shutil
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -14,6 +16,11 @@ import httpx
 
 from shared.checkpoints import sha256_file
 from shared.http_logging import private_http
+
+log = logging.getLogger(__name__)
+
+# A rented GPU's download can stall or drop; one such hiccup must not cost the session.
+DOWNLOAD_ATTEMPTS = 4
 
 
 def download_url(url: str, output: Path, max_bytes: int, *, allow_file: bool = False) -> None:
@@ -27,19 +34,43 @@ def download_url(url: str, output: Path, max_bytes: int, *, allow_file: bool = F
         return
     if parsed.scheme != "https":
         raise ValueError("Artifact URLs must use HTTPS")
+    # Logs name the object by its path: the query holds the URL's signed capability.
+    where = parsed.netloc + parsed.path
     size = 0
     with private_http():
-        try:
-            with httpx.stream("GET", url, timeout=httpx.Timeout(120, connect=20)) as response:
-                response.raise_for_status()
-                with output.open("wb") as stream:
-                    for chunk in response.iter_bytes(1024 * 1024):
-                        size += len(chunk)
-                        if size > max_bytes:
-                            raise ValueError("Artifact exceeds download size limit")
-                        stream.write(chunk)
-        except httpx.HTTPError:
-            raise RuntimeError("Private artifact download failed") from None
+        for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+            # A retry asks for the rest of the file only.
+            headers = {"Range": f"bytes={size}-"} if size else {}
+            try:
+                with httpx.stream(
+                    "GET", url, headers=headers, timeout=httpx.Timeout(120, connect=20)
+                ) as response:
+                    response.raise_for_status()
+                    if size and response.status_code != 206:
+                        size = 0  # the server sent the whole file again
+                    with output.open("ab" if size else "wb") as stream:
+                        for chunk in response.iter_bytes(1024 * 1024):
+                            size += len(chunk)
+                            if size > max_bytes:
+                                raise ValueError("Artifact exceeds download size limit")
+                            stream.write(chunk)
+                return
+            except httpx.HTTPError as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 0
+                log.warning(
+                    "artifact_download_failed object=%s attempt=%d/%d received=%d error=%s",
+                    where,
+                    attempt,
+                    DOWNLOAD_ATTEMPTS,
+                    size,
+                    status or type(exc).__name__,
+                )
+                # An expired link or a missing object stays that way.
+                if 400 <= status < 500 and status not in (408, 429):
+                    break
+                if attempt < DOWNLOAD_ATTEMPTS:
+                    time.sleep(2**attempt)
+    raise RuntimeError("Private artifact download failed")
 
 
 # Hippius is the only S3 service: every s3:// root lives there.
